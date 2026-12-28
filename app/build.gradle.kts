@@ -12,17 +12,19 @@ android {
         applicationId = "com.androidcode.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.0.0"
+        versionCode = 6
+        versionName = "1.0.1"
         ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
         create("release") {
+            val passFile = rootProject.file("keys/androidcode.pass")
+            val pass = if (passFile.exists()) passFile.readText().trim() else "androidcode"
             storeFile = rootProject.file("keys/androidcode.jks")
-            storePassword = System.getenv("ANDROIDCODE_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "androidcode"
+            storePassword = System.getenv("ANDROIDCODE_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: pass
             keyAlias = System.getenv("ANDROIDCODE_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androidcode"
-            keyPassword = System.getenv("ANDROIDCODE_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "androidcode"
+            keyPassword = System.getenv("ANDROIDCODE_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: pass
         }
     }
 

@@ -51,7 +51,31 @@ class Termux(private val context: Context) {
         }
     }
 
+    @Volatile
+    private var healthy: Boolean = false
+
+    private val notReadyMessage =
+        "Termux did not answer. In Termux run: mkdir -p ~/.termux && echo 'allow-external-apps = true' >> ~/.termux/termux.properties && termux-reload-settings, then make sure Termux is open at least once."
+
+    suspend fun ready(): String? {
+        if (!installed) return "Termux is not installed. Install it from F-Droid or GitHub."
+        if (!permitted) return "AndroidCode has no RUN_COMMAND permission for Termux. Grant it in Android settings > Apps > AndroidCode > Permissions > Additional permissions."
+        if (healthy) return null
+        val probe = runRaw("echo AC_OK", home, 9_000)
+        if (probe.exitCode == 0 && probe.stdout.contains("AC_OK")) {
+            healthy = true
+            return null
+        }
+        return notReadyMessage
+    }
+
     suspend fun run(command: String, workdir: String? = null, timeoutMs: Long = 120_000): ShellResult {
+        val notReady = ready()
+        if (notReady != null) return ShellResult("", "", -1, notReady)
+        return runRaw(command, workdir, timeoutMs)
+    }
+
+    private suspend fun runRaw(command: String, workdir: String? = null, timeoutMs: Long = 120_000): ShellResult {
         if (!installed) return ShellResult("", "", -1, "Termux is not installed")
         if (!permitted) return ShellResult("", "", -1, "AndroidCode has no RUN_COMMAND permission for Termux. Grant it in Android settings > Apps > AndroidCode > Permissions > Additional permissions")
         val id = counter.incrementAndGet()
@@ -71,7 +95,10 @@ class Termux(private val context: Context) {
         return try {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
             val bundle = withTimeoutOrNull(timeoutMs) { wait.await() }
-                ?: return ShellResult("", "", -1, "Timed out after ${timeoutMs / 1000}s. Is allow-external-apps = true set in ~/.termux/termux.properties?")
+                ?: run {
+                    healthy = false
+                    return ShellResult("", "", -1, "Termux did not answer in ${timeoutMs / 1000}s. $notReadyMessage")
+                }
             val err = bundle.getInt("err", -1)
             val errmsg = bundle.getString("errmsg")
             ShellResult(

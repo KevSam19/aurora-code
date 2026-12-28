@@ -23,6 +23,9 @@
         <package android:name="com.termux" />
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="org.torproject.android" />
+        <package android:name="com.psiphon3" />
+        <package android:name="com.psiphon3.subscription" />
+        <package android:name="org.getlantern.lantern" />
         <package android:name="com.topjohnwu.magisk" />
         <package android:name="me.weishu.kernelsu" />
         <intent>

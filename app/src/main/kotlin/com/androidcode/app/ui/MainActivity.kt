@@ -40,6 +40,15 @@ class MainActivity : ComponentActivity() {
         if (brain.termux.installed && !brain.termux.permitted) {
             runCatching { requestPermissions(arrayOf(com.androidcode.app.shell.Termux.PERMISSION), 7) }
         }
+        if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName")))
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8) }
+        }
         setContent {
             AppTheme(brain.prefs) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { Root(brain) }

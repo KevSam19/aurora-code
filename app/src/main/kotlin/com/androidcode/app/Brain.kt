@@ -1,6 +1,10 @@
 package com.androidcode.app
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -570,15 +574,52 @@ class Brain(app: Application) : AndroidViewModel(app) {
         infinite.clearCooldown()
     }
 
+    private fun isImageFile(path: String): Boolean {
+        val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(File(path).extension.lowercase())
+        if (mime != null) return mime.startsWith("image/")
+        return runCatching {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(path, o)
+            o.outWidth > 0
+        }.getOrDefault(false)
+    }
+
+    private fun placeInWorkdir(path: String, workdir: String): String? = runCatching {
+        val src = File(path)
+        if (!src.exists()) return null
+        val dir = File(workdir)
+        if (!dir.exists() && !dir.mkdirs()) return src.absolutePath
+        var dest = File(dir, src.name)
+        var i = 1
+        while (dest.exists() && dest.length() != src.length()) {
+            val ext = src.extension
+            dest = File(dir, src.nameWithoutExtension + "_" + i + if (ext.isEmpty()) "" else ".$ext")
+            i++
+        }
+        if (!dest.exists()) src.copyTo(dest, overwrite = false)
+        dest.absolutePath
+    }.getOrElse { File(path).absolutePath }
+
     private suspend fun prompt(id: String, text: String, pictures: List<String>, forceNow: Boolean = false) {
+        val images = pictures.filter { isImageFile(it) }
+        val others = pictures.filter { !isImageFile(it) }
+        var body = text.trim()
+        if (others.isNotEmpty()) withContext(Dispatchers.IO) {
+            val workdir = session(id)?.directory ?: folder().absolutePath
+            val placed = others.mapNotNull { placeInWorkdir(it, workdir) }
+            if (placed.isNotEmpty()) {
+                val lines = placed.joinToString("\n") { "- $it" }
+                body = (body + "\n\nAttached files, saved in the working folder. Read or process them with your tools (videos and other non-image files cannot be viewed directly):\n" + lines).trim()
+            }
+        }
         val files = JSONArray()
-        for (p in pictures) files.put(jsonOf("uri" to "file://$p", "name" to File(p).name))
+        for (p in images) files.put(jsonOf("uri" to "file://$p", "name" to File(p).name))
         val delivery = if (busy[id] != true) null else if (forceNow) "steer" else "queue"
         stopped.remove(id)
         busy[id] = true
         updateService()
         try {
-            api.post("/api/session/$id/prompt", jsonOf("text" to text.trim(), "files" to files.takeIf { it.length() > 0 },
+            api.post("/api/session/$id/prompt", jsonOf("text" to body, "files" to files.takeIf { it.length() > 0 },
                 "delivery" to delivery))
         } catch (e: CancellationException) {
             throw e
@@ -1258,7 +1299,17 @@ class Brain(app: Application) : AndroidViewModel(app) {
         if (installed("df.root")) add("df.root")
     }.joinToString(", ").ifEmpty { "none detected" }
 
+    private var notifId = 100
+
+    private fun ensureNotifChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("agent", "Agent notifications", NotificationManager.IMPORTANCE_HIGH))
+        }
+    }
+
     private fun registerTools() {
+        ensureNotifChannel()
         val S = ToolServer.Companion
         tools.register(Tool("device_info",
             "Facts about this exact phone and what AndroidCode can do on it: device model and codename, Android version, app version, root, ADB, accessibility device control, Termux, storage access, network and working folder. Call it before a task that depends on the device, not during ordinary chat.",
@@ -1277,6 +1328,9 @@ class Brain(app: Application) : AndroidViewModel(app) {
                 append("adb tools: ").append(prefs.adbTools).append(", auto-connect: ").append(prefs.adbAutoConnect).append('\n')
                 append("device control: setting ").append(if (prefs.deviceControl) "on" else "off").append(", accessibility service ").append(if (Control.running) "running" else if (Control.enabledInSettings(ctx)) "enabled but not connected" else "not enabled").append('\n')
                 append("termux: ").append(if (!termux.installed) "not installed" else if (termux.permitted) "installed, RUN_COMMAND granted" else "installed, RUN_COMMAND permission missing").append('\n')
+                append("psiphon tunnel core: ").append(if (infinite.psiphon.embedded()) "built-in" else "not available").append('\n')
+                append("WARP: built-in (per-app VPN)").append('\n')
+                append("lantern app: ").append(if (infinite.lantern.installed()) "installed" else "not installed").append('\n')
                 append("network mode: ").append(Infinite.label(infinite.mode)).append(" (active: ").append(Infinite.label(infinite.active)).append(")\n")
                 append("exit ip: ").append(infinite.ip ?: "unknown").append('\n')
                 append("working folder for new chats: ").append(folder().absolutePath).append('\n')
@@ -1337,14 +1391,48 @@ class Brain(app: Application) : AndroidViewModel(app) {
             if (ok) "New exit IP: ${infinite.ip ?: "unknown"} via ${Infinite.label(infinite.active)}" else "Could not change the IP: ${infinite.status}"
         })
         tools.register(Tool("set_network_mode",
-            "Switch the IP changer mode. Modes: auto, warp, tor, proxy, socks, airplane (root), data (root), direct.",
-            S.schema(Triple("mode", "string", "one of auto, warp, tor, proxy, socks, airplane, data, direct"), required = listOf("mode"))) { a ->
+            "Switch the IP changer mode. Modes: auto, warp, psiphon, lantern, tor, proxy, socks, airplane (root), data (root), direct.",
+            S.schema(Triple("mode", "string", "one of auto, warp, psiphon, lantern, tor, proxy, socks, airplane, data, direct"), required = listOf("mode"))) { a ->
             val mode = a.getString("mode").lowercase()
             if (mode !in Infinite.modes) error("Unknown mode $mode")
             if ((mode == "warp") && infinite.warp.needsPermission() != null) error("WARP needs the VPN permission: ask the person to pick WARP in the network bar once")
             update { it.copy(netMode = mode) }
             val ok = infinite.select(mode)
             if (ok) "Mode ${Infinite.label(mode)}: ${infinite.status}" else "Mode ${Infinite.label(mode)} did not connect: ${infinite.status}"
+        })
+        tools.register(Tool("send_notification",
+            "Send a notification to the person's phone. Use it to alert them when a long task finishes, when something needs their attention, or when you have important information. The notification appears even when AndroidCode is in the background.",
+            S.schema(Triple("title", "string", "notification title"), Triple("body", "string", "notification body text"),
+                Triple("tag", "string", "optional tag to replace a previous notification with the same tag"),
+                required = listOf("title", "body"))) { a ->
+            val title = a.getString("title")
+            val body = a.getString("body")
+            val tag = a.optString("tag").ifBlank { null }
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, com.androidcode.app.ui.MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val n = if (Build.VERSION.SDK_INT >= 26) {
+                android.app.Notification.Builder(ctx, "agent")
+                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(android.app.Notification.BigTextStyle().bigText(body))
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                android.app.Notification.Builder(ctx)
+                    .setSmallIcon(R.drawable.ic_launcher_monochrome)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setContentIntent(open)
+                    .setAutoCancel(true)
+                    .build()
+            }
+            val id = if (tag != null) tag.hashCode() else notifId++
+            nm.notify(tag, id, n)
+            "Notification sent: $title"
         })
     }
 

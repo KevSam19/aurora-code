@@ -27,6 +27,8 @@ class ProbeResult(val ok: Boolean, val limit: Boolean, val message: String? = nu
 class Infinite(private val context: Context, private val termux: Termux, private val prefs: () -> Prefs) {
     val gate = Gate()
     val warp = Warp(context)
+    val psiphon = Psiphon(context)
+    val lantern = Lantern(context)
     private var current: Job? = null
     private val lock = Any()
 
@@ -245,6 +247,8 @@ class Infinite(private val context: Context, private val termux: Termux, private
 
     private fun autoChain(): List<String> = buildList {
         add("warp")
+        if (psiphon.embedded()) add("psiphon")
+        if (lantern.installed()) add("lantern")
         if (rootAvailable()) add("airplane")
         add("tor")
         add("proxy")
@@ -266,10 +270,13 @@ class Infinite(private val context: Context, private val termux: Termux, private
 
     private suspend fun connect(m: String, fresh: Boolean, before: String? = null): Boolean {
         if (m != "warp" && warp.up) warp.stop()
+        if (m != "psiphon" && psiphon.running()) psiphon.stop()
         val ok = try {
             when (m) {
                 "direct" -> { gate.use(Route.Direct); true }
                 "warp" -> connectWarp(fresh, before)
+                "psiphon" -> connectPsiphon(fresh)
+                "lantern" -> connectLantern(fresh)
                 "tor" -> connectTor(fresh)
                 "proxy" -> connectProxy(fresh)
                 "socks" -> connectSocks(fresh)
@@ -293,13 +300,19 @@ class Infinite(private val context: Context, private val termux: Termux, private
     private suspend fun connectWarp(fresh: Boolean, before: String? = null): Boolean {
         gate.hold()
         try {
-            val tries = if (fresh) 4 else Warp.endpoints.size
+            val tries = Warp.endpoints.size
             var working: String? = null
+            var sameSeen = false
             for (i in 0 until tries) {
                 val ep = Warp.endpoints[i % Warp.endpoints.size]
-                note(if (fresh) "WARP: new registration ${i + 1} of $tries via $ep…" else "WARP: connecting via $ep…")
+                note(if (fresh) "WARP: new exit ${i + 1} of $tries via $ep…" else "WARP: connecting via $ep…")
                 warp.stop()
-                warp.start(fresh, ep)
+                if (fresh) warp.forget()
+                val started = runCatching { warp.start(fresh, ep) }.isSuccess
+                if (!started) {
+                    note("WARP: $ep failed")
+                    continue
+                }
                 gate.use(Route.Direct)
                 var got: String? = null
                 repeat(6) {
@@ -316,11 +329,13 @@ class Infinite(private val context: Context, private val termux: Termux, private
                 ip = g
                 working = g
                 if (!fresh || (g != before && !recentlyUsed(g))) return true
-                note("WARP gave ${if (g == before) "the same IP" else "a used IP"} ($g), registering again…")
+                sameSeen = sameSeen || g == before
+                note("WARP gave ${if (g == before) "the same exit IP" else "a used IP"} ($g), trying another endpoint…")
                 gate.hold()
             }
             if (working != null) {
                 gate.use(Route.Direct)
+                if (fresh && sameSeen) note("WARP keeps the same exit IP on this network. For a truly new IP use Psiphon or Auto.")
                 return true
             }
             warp.stop()
@@ -334,6 +349,45 @@ class Infinite(private val context: Context, private val termux: Termux, private
         Socket().use { it.connect(InetSocketAddress(host, port), 1500) }
         true
     }.getOrDefault(false)
+
+    private suspend fun connectPsiphon(fresh: Boolean): Boolean {
+        if (!psiphon.embedded()) error("Psiphon tunnel core is not bundled in this build")
+        if (fresh || !psiphon.proxyReachable()) {
+            note("Psiphon: ${if (fresh) "restarting for a new IP" else "starting tunnel"}…")
+            if (fresh) psiphon.clearData()
+            psiphon.start()
+            if (!psiphon.waitForProxy(60_000)) {
+                psiphon.stop()
+                error("Psiphon tunnel did not connect in time")
+            }
+        }
+        gate.use(Route.Http("127.0.0.1", psiphon.httpPort))
+        repeat(10) {
+            if (exitIp(8000) != null) return true
+            delay(2000)
+        }
+        return false
+    }
+
+    private suspend fun connectLantern(fresh: Boolean): Boolean {
+        if (!lantern.installed()) error("Lantern is not installed. Install it from the Play Store or getlantern.org")
+        if (!lantern.proxyReachable()) {
+            note("Lantern: launching the app…")
+            lantern.launch()
+            if (!lantern.waitForProxy(45_000)) error("Lantern proxy not reachable on 127.0.0.1:${lantern.httpPort}. Open Lantern and make sure it is running")
+        }
+        if (fresh) {
+            note("Lantern: reconnecting for a new IP…")
+            gate.hold()
+            delay(2000)
+        }
+        gate.use(Route.Http("127.0.0.1", lantern.httpPort))
+        repeat(10) {
+            if (exitIp(8000) != null) return true
+            delay(2000)
+        }
+        return false
+    }
 
     private suspend fun connectTor(fresh: Boolean): Boolean {
         val p = prefs()
@@ -443,16 +497,19 @@ class Infinite(private val context: Context, private val termux: Termux, private
 
     suspend fun shutdown() {
         runCatching { warp.stop() }
+        runCatching { psiphon.stop() }
         gate.stop()
     }
 
     companion object {
         const val DEFAULT_LIST = "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt"
-        val modes = listOf("auto", "warp", "tor", "proxy", "socks", "airplane", "data", "direct")
+        val modes = listOf("auto", "warp", "psiphon", "lantern", "tor", "proxy", "socks", "airplane", "data", "direct")
 
         fun label(m: String) = when (m) {
             "auto" -> "Auto"
             "warp" -> "WARP"
+            "psiphon" -> "Psiphon"
+            "lantern" -> "Lantern"
             "tor" -> "Tor"
             "proxy" -> "Proxy"
             "socks" -> "SOCKS5"
@@ -463,8 +520,10 @@ class Infinite(private val context: Context, private val termux: Termux, private
         }
 
         fun describe(m: String) = when (m) {
-            "auto" -> "Tries WARP, then Airplane (root), Tor and free proxies, and moves on when a route runs out of clean IPs"
+            "auto" -> "Tries WARP, Psiphon, Lantern, Airplane (root), Tor and free proxies, and moves on when a route runs out of clean IPs"
             "warp" -> "Cloudflare WARP inside the app (per-app VPN). Every change is a new registration and a new exit IP"
+            "psiphon" -> "Built-in Psiphon tunnel. Fetches servers from the Psiphon network and opens a local proxy. Every restart gets a different exit IP"
+            "lantern" -> "Uses the Lantern app as an HTTP proxy. Install Lantern from the Play Store"
             "tor" -> "Tor from Orbot or Termux on a local SOCKS port. Every change asks Tor for a new circuit"
             "proxy" -> "Your HTTP proxies first, then a free public list. Dead entries are skipped"
             "socks" -> "Your SOCKS5 servers, in turn"
