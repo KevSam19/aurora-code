@@ -3,6 +3,8 @@ package com.androidcode.app.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -66,6 +68,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,10 +82,17 @@ import java.util.Calendar
 
 @Composable
 fun Logo(size: Int) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape((size * 0.3f).dp),
-        modifier = Modifier.size(size.dp)) {
-        Icon(painterResource(R.drawable.ic_launcher_monochrome), null, tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.wrapContentSize(unbounded = true).requiredSize((size * 1.45f).dp))
+    Box(
+        modifier = Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.3f).dp)).background(
+            Brush.linearGradient(listOf(Color(0xFF04182B), Color(0xFF08505F), Color(0xFF167E7B), Color(0xFF4A2585)))
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.2f; scaleY = 1.2f },
+        )
     }
 }
 
@@ -118,16 +130,22 @@ fun Drawer(brain: Brain, close: () -> Unit) {
     }
     var query by remember { mutableStateOf("") }
     ModalDrawerSheet(drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.width(320.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 16.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Logo(40)
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("Aurora Code", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                val inf = brain.infinite
-                Text("${com.androidcode.app.net.Infinite.label(inf.active)} · ${if (inf.working) "Connecting…" else "Connected"}",
-                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+        Box(Modifier.fillMaxWidth().background(
+            Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer)),
+            RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp),
+        )) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 22.dp, end = 8.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Logo(48)
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text("Aurora Code", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    val inf = brain.infinite
+                    Text("AI companion · ${com.androidcode.app.net.Infinite.label(inf.active)} · ${if (inf.working) "Connecting…" else "Connected"}",
+                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis)
+                }
+                IconButton({ brain.screens.add("settings"); close() }) { Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
-            IconButton({ brain.screens.add("settings"); close() }) { Icon(Icons.Outlined.Settings, "Settings") }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {

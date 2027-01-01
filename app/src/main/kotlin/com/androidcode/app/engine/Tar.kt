@@ -4,7 +4,7 @@ import java.io.File
 import java.io.InputStream
 
 object Tar {
-    private const val MAX_ENTRY_SIZE = 160L * 1024 * 1024
+    private const val MAX_ENTRY_SIZE = 600L * 1024 * 1024
 
     fun extract(input: InputStream, name: String, out: File): Boolean {
         val header = ByteArray(512)

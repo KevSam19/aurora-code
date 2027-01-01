@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -110,6 +111,7 @@ import java.io.File
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -291,28 +293,59 @@ fun ChatScreen(brain: Brain, openDrawer: () -> Unit) {
 
 @Composable
 private fun Starting(brain: Brain) {
-    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Logo(72)
-        Spacer(Modifier.height(24.dp))
-        val err = brain.engineError
-        if (brain.installing) {
-            androidx.compose.material3.LinearProgressIndicator(progress = { brain.installProgress }, modifier = Modifier.fillMaxWidth(0.7f))
-            Text("Downloading the opencode engine… ${(brain.installProgress * 100).toInt()}%", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 14.dp))
-            Text("About 130 MB, only the first time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-        } else if (err == null) {
-            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-            Text("Starting opencode…", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 14.dp))
-        } else {
-            Text("opencode didn't start", style = MaterialTheme.typography.titleMedium)
-            SelectionContainer {
-                Text(err, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp))
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+            border = BorderStroke(1.5.dp, Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.65f),
+            ))),
+            tonalElevation = 2.dp,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+        ) {
+            Column(Modifier.padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Logo(92)
+                Spacer(Modifier.height(16.dp))
+                Text("Aurora Code", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                val err = brain.engineError
+                if (brain.installing) {
+                    Text("Downloading the opencode engine…", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.height(14.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { brain.installProgress },
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.fillMaxWidth(0.85f).height(8.dp),
+                    )
+                    Text("${(brain.installProgress * 100).toInt()}% · about 130 MB, only the first time",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(top = 10.dp))
+                } else if (err == null) {
+                    Spacer(Modifier.height(12.dp))
+                    CircularProgressIndicator(Modifier.size(34.dp), strokeWidth = 3.dp, color = MaterialTheme.colorScheme.primary)
+                    Text("Preparing your aurora engine…", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 14.dp))
+                } else {
+                    Spacer(Modifier.height(10.dp))
+                    Text("The engine couldn't start", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    ) {
+                        SelectionContainer {
+                            Text(err, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Button({ brain.restart() }, modifier = Modifier.fillMaxWidth()) { Text("Try again") }
+                    TextButton({ brain.screens.add("engine") }) { Text("Engine settings") }
+                }
             }
-            Button({ brain.restart() }) { Text("Try again") }
-            TextButton({ brain.screens.add("engine") }) { Text("Engine settings") }
         }
     }
 }
@@ -340,45 +373,60 @@ private fun Welcome(brain: Brain, onPrompt: (String) -> Unit) {
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(520), label = "welcomeAlpha")
     val scale by animateFloatAsState(if (shown) 1f else 0.94f, tween(620, easing = FastOutSlowInEasing), label = "welcomeScale")
     val lift by animateFloatAsState(if (shown) 0f else 24f, tween(560, easing = FastOutSlowInEasing), label = "welcomeLift")
-    Column(
-        Modifier.fillMaxSize().padding(32.dp).graphicsLayer {
-            this.alpha = alpha
-            scaleX = scale
-            scaleY = scale
-            translationY = lift
-        },
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Logo(84)
-        Spacer(Modifier.height(18.dp))
-        Text("Aurora Code", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(6.dp))
-        Text("How can I help?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(10.dp))
-        Text("A free, open-source app powered by the opencode engine, ready to help with your phone, code and ideas.",
-            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(22.dp))
-        val prompts = listOf(
-            "What can you do on my phone?",
-            "Inspect my device and network",
-            "Help me write or fix a script",
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            for (prompt in prompts) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onPrompt(prompt) },
-                ) {
-                    Text(prompt, style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+    Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+            border = BorderStroke(1.5.dp, Brush.linearGradient(listOf(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.6f),
+                MaterialTheme.colorScheme.secondary.copy(alpha = 0.6f),
+            ))),
+            tonalElevation = 2.dp,
+            shadowElevation = 10.dp,
+            modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp).graphicsLayer {
+                this.alpha = alpha
+                scaleX = scale
+                scaleY = scale
+                translationY = lift
+            },
+        ) {
+            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Logo(96)
+                Spacer(Modifier.height(14.dp))
+                Text("Aurora Code", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold)
+                Text("Your AI companion on Android", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(10.dp))
+                Text("Powered by the opencode engine. Ask about your phone, write code, automate tasks or just chat.",
+                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(18.dp))
+                val prompts = listOf(
+                    "What can you do on my phone?" to Icons.Outlined.Smartphone,
+                    "Inspect my device and network" to Icons.Outlined.Terminal,
+                    "Help me write or fix a script" to Icons.Outlined.Code,
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    for ((prompt, icon) in prompts) {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { onPrompt(prompt) },
+                        ) {
+                            Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text(prompt, style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer, modifier = Modifier.padding(start = 12.dp))
+                            }
+                        }
+                    }
                 }
+                Spacer(Modifier.height(14.dp))
+                TextButton({ brain.screens.add("settings:about") }) { Text("About Aurora Code") }
             }
         }
-        Spacer(Modifier.height(18.dp))
-        OutlinedButton({ brain.screens.add("settings:about") }) { Text("About") }
     }
 }
 
@@ -813,6 +861,9 @@ private fun Composer(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+        tonalElevation = 2.dp,
+        shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding().padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
     ) {
         Column(Modifier.padding(6.dp)) {
