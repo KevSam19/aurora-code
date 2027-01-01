@@ -1,6 +1,7 @@
 package com.androidcode.app.net
 
 import android.content.Context
+import com.androidcode.app.data.readLimitedText
 import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -418,11 +419,16 @@ class Infinite(private val context: Context, private val termux: Termux, private
     private suspend fun loadFreeList(): List<String> = withContext(Dispatchers.IO) {
         val url = prefs().proxyListUrl.ifBlank { DEFAULT_LIST }
         runCatching {
-            val c = URL(url).openConnection() as HttpURLConnection
+            val parsed = URL(url)
+            val ok = parsed.protocol == "https" || parsed.host == "127.0.0.1" || parsed.host == "localhost" || parsed.host == "::1"
+            if (!ok) error("Proxy list URL must use https")
+            val c = parsed.openConnection() as HttpURLConnection
             c.connectTimeout = 15_000
             c.readTimeout = 20_000
-            try { c.inputStream.bufferedReader().readLines() } finally { c.disconnect() }
-        }.getOrDefault(emptyList()).map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.shuffled().take(300)
+            try {
+                c.inputStream.use { it.readLimitedText(1_500_000) }.lines()
+            } finally { c.disconnect() }
+        }.getOrDefault(emptyList()).map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.distinct().shuffled().take(300)
     }
 
     private suspend fun connectProxy(fresh: Boolean): Boolean {

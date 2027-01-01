@@ -1,5 +1,6 @@
 package com.androidcode.app.shell
 
+import com.androidcode.app.data.readLimitedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -34,8 +35,8 @@ object Root {
         }.getOrElse { return@withContext ShellResult("", "", -1, "su is not available: ${it.message}") }
         process.outputStream.close()
         coroutineScope {
-            val out = async(Dispatchers.IO) { process.inputStream.bufferedReader().readText() }
-            val err = async(Dispatchers.IO) { process.errorStream.bufferedReader().readText() }
+            val out = async(Dispatchers.IO) { process.inputStream.readLimitedText(MAX + 4096) }
+            val err = async(Dispatchers.IO) { process.errorStream.readLimitedText(MAX + 4096) }
             val finished = withTimeoutOrNull(timeoutMs) {
                 withContext(Dispatchers.IO) { process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) }
             } ?: false

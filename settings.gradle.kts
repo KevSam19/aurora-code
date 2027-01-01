@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AndroidCode"
+rootProject.name = "AuroraCode"
 include(":app")

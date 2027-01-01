@@ -11,9 +11,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
@@ -21,10 +27,18 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.lifecycleScope
 import com.androidcode.app.Brain
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -40,18 +54,27 @@ class MainActivity : ComponentActivity() {
         if (brain.termux.installed && !brain.termux.permitted) {
             runCatching { requestPermissions(arrayOf(com.androidcode.app.shell.Termux.PERMISSION), 7) }
         }
-        if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
-            runCatching {
-                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    Uri.parse("package:$packageName")))
-            }
-        }
         if (Build.VERSION.SDK_INT >= 33) {
-            runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8) }
+            val asked = getSharedPreferences("aurora", MODE_PRIVATE).getBoolean("asked_notifications", false)
+            if (!asked) {
+                getSharedPreferences("aurora", MODE_PRIVATE).edit().putBoolean("asked_notifications", true).apply()
+                runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 8) }
+            }
         }
         setContent {
             AppTheme(brain.prefs) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) { Root(brain) }
+                val p = brain.prefs
+                val wallpaperOn = p.wallpaper && brain.wallpaperFile.exists()
+                val showAurora = p.auroraBg && !wallpaperOn
+                Box(Modifier.fillMaxSize()) {
+                    if (showAurora) AuroraBackdrop(animate = p.animations)
+                    Surface(
+                        Modifier.fillMaxSize(),
+                        color = if (showAurora) Color.Transparent else MaterialTheme.colorScheme.surface,
+                    ) {
+                        AppReveal(p.animations) { Root(brain) }
+                    }
+                }
             }
         }
     }
@@ -64,6 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         take(intent)
     }
 
@@ -82,6 +106,28 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+private fun AppReveal(enabled: Boolean, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(!enabled) }
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            delay(30)
+            shown = true
+        }
+    }
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(560), label = "appAlpha")
+    val scale by animateFloatAsState(if (shown) 1f else 0.96f, tween(680, easing = FastOutSlowInEasing), label = "appScale")
+    val offset by animateFloatAsState(if (shown) 0f else 32f, tween(620, easing = FastOutSlowInEasing), label = "appOffset")
+    Box(Modifier.fillMaxSize().graphicsLayer {
+        this.alpha = alpha
+        scaleX = scale
+        scaleY = scale
+        translationY = offset
+    }) {
+        content()
+    }
+}
+
+@Composable
 private fun Root(brain: Brain) {
     VpnAsk(brain)
     val drawer = rememberDrawerState(DrawerValue.Closed)
@@ -89,7 +135,20 @@ private fun Root(brain: Brain) {
     val top = brain.screens.lastOrNull()
     BackHandler(top != null) { brain.screens.removeAt(brain.screens.lastIndex) }
     BackHandler(top == null && drawer.isOpen) { scope.launch { drawer.close() } }
-    AnimatedContent(top, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { screen ->
+    val smooth = brain.prefs.animations
+    AnimatedContent(
+        top,
+        transitionSpec = {
+            if (!smooth) fadeIn(tween(120)) togetherWith fadeOut(tween(90))
+            else {
+                val forward = targetState != null
+                (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { if (forward) it / 5 else -it / 5 } +
+                    fadeIn(tween(230))) togetherWith
+                    (slideOutHorizontally(tween(200)) { if (forward) -it / 8 else it / 8 } + fadeOut(tween(170)))
+            }
+        },
+        label = "screen",
+    ) { screen ->
         val back = { if (brain.screens.isNotEmpty()) brain.screens.removeAt(brain.screens.lastIndex) }
         when {
             screen == null -> ModalNavigationDrawer(

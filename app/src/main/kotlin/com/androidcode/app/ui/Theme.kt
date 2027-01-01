@@ -7,9 +7,15 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Density
 import com.androidcode.app.data.Prefs
 
 private val Light = lightColorScheme(
@@ -35,7 +41,16 @@ private val Dark = darkColorScheme(
     surfaceContainerHighest = Color(0xFF2C3543),
 )
 
+val LocalAurora = compositionLocalOf { false }
+
 val seeds = listOf(
+    0xFF00BFA5.toInt() to "Aurora",
+    0xFF7C4DFF.toInt() to "Violet",
+    0xFFFF6D4A.toInt() to "Sunset",
+    0xFF00BCD4.toInt() to "Ocean",
+    0xFFE040FB.toInt() to "Magenta",
+    0xFF2E7D32.toInt() to "Forest",
+    0xFFFFC107.toInt() to "Gold",
     0xFF4285F4.toInt() to "Blue",
     0xFF00897B.toInt() to "Teal",
     0xFF3DDC84.toInt() to "Android green",
@@ -113,5 +128,42 @@ fun AppTheme(prefs: Prefs, content: @Composable () -> Unit) {
         surfaceContainerLow = Color(0xFF0B0B0B), surfaceContainer = Color(0xFF121212),
         surfaceContainerHigh = Color(0xFF1A1A1A), surfaceContainerHighest = Color(0xFF222222),
     ) else picked
-    MaterialTheme(colorScheme = colours, content = content)
+    val d = LocalDensity.current
+    val density = if (prefs.fontScale == 1f) d else Density(d.density, d.fontScale * prefs.fontScale)
+    val family = when (prefs.font) {
+        "sans" -> FontFamily.SansSerif
+        "serif" -> FontFamily.Serif
+        "mono" -> FontFamily.Monospace
+        "cursive" -> FontFamily.Cursive
+        else -> FontFamily.Default
+    }
+    val typography = androidx.compose.runtime.remember(family) {
+        if (family == FontFamily.Default) Typography() else {
+            val base = Typography()
+            Typography(
+                displayLarge = base.displayLarge.copy(fontFamily = family),
+                displayMedium = base.displayMedium.copy(fontFamily = family),
+                displaySmall = base.displaySmall.copy(fontFamily = family),
+                headlineLarge = base.headlineLarge.copy(fontFamily = family),
+                headlineMedium = base.headlineMedium.copy(fontFamily = family),
+                headlineSmall = base.headlineSmall.copy(fontFamily = family),
+                titleLarge = base.titleLarge.copy(fontFamily = family),
+                titleMedium = base.titleMedium.copy(fontFamily = family),
+                titleSmall = base.titleSmall.copy(fontFamily = family),
+                bodyLarge = base.bodyLarge.copy(fontFamily = family),
+                bodyMedium = base.bodyMedium.copy(fontFamily = family),
+                bodySmall = base.bodySmall.copy(fontFamily = family),
+                labelLarge = base.labelLarge.copy(fontFamily = family),
+                labelMedium = base.labelMedium.copy(fontFamily = family),
+                labelSmall = base.labelSmall.copy(fontFamily = family),
+            )
+        }
+    }
+    val aurora = prefs.auroraBg && !prefs.wallpaper
+    CompositionLocalProvider(
+        LocalDensity provides density,
+        LocalAurora provides aurora,
+    ) {
+        MaterialTheme(colorScheme = colours, typography = typography, content = content)
+    }
 }

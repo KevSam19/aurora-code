@@ -1,10 +1,10 @@
-## AndroidCode tools
+## Aurora Code tools
 
 The `androidcode` MCP server is built into the app and gives you these tools:
 
 | Tool | What it does |
 |---|---|
-| `device_info` | Facts about this exact phone and what AndroidCode can do: device model and codename, Android version, app version, root, root managers, ADB state, accessibility device control, Termux, embedded binaries (psiphon-tunnel-core, wireproxy), Lantern app, storage access, network mode, exit IP, working folder |
+| `device_info` | Facts about this exact phone and what Aurora Code can do: device model and codename, Android version, app version, root, root managers, ADB state, accessibility device control, Termux, embedded binaries (psiphon-tunnel-core, wireproxy), Lantern app, storage access, network mode, exit IP, working folder |
 | `termux_run` | Runs `bash -lc COMMAND` inside Termux and returns stdout, stderr and the exit code. Arguments: `command`, optional `workdir`, optional `timeout_seconds` (default 120, max 1800) |
 | `termux_open` | Opens a visible Termux terminal running a command: for interactive programs and servers |
 | `root_run` | Runs a command as root through `su`. Same arguments as `termux_run`. Only on rooted phones |
@@ -26,9 +26,9 @@ Guidelines:
   installs because phone storage and data may be limited.
 - Long-running servers belong in `termux_open`, not `termux_run`, which waits for the command to end.
 - If a tool says Termux needs a permission or `allow-external-apps`, tell the person to open
-  AndroidCode > Termux and root, which shows the one-line setup.
+  Aurora Code > Termux and root, which shows the one-line setup.
 - Do not change the network mode or IP unless the person asks or a free-model limit blocks the work;
-  AndroidCode already rotates the IP by itself after a free limit when auto-rotate is on.
+  Aurora Code already rotates the IP by itself after a free limit when auto-rotate is on.
 - Use `send_notification` to alert the person when a long-running task finishes (Termux builds, file
   processing, downloads), when you need their attention after they left the app, or when something
   important happens. Do not spam notifications for routine updates the person is watching in the chat.

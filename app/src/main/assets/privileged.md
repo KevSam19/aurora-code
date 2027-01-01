@@ -1,6 +1,6 @@
 ## Check the device before acting
 
-When the person asks you to do something on the phone that depends on the device or on what AndroidCode is allowed to do - run a shell command, use root or ADB, install or change files outside the chat folder, control the screen, change the network or IP, or diagnose why something does not work - call `device_info` once at the start of that task, before the first command. It tells you the exact device model and codename, Android version, app version, root, ADB, accessibility device control, Termux, storage access and working folder, so you know where you are working before you act.
+When the person asks you to do something on the phone that depends on the device or on what Aurora Code is allowed to do - run a shell command, use root or ADB, install or change files outside the chat folder, control the screen, change the network or IP, or diagnose why something does not work - call `device_info` once at the start of that task, before the first command. It tells you the exact device model and codename, Android version, app version, root, ADB, accessibility device control, Termux, storage access and working folder, so you know where you are working before you act.
 
 Do not call `device_info` for ordinary chat, explanations, writing code, or questions that do not depend on this phone. Do not call it before every message. Call it again only when the person changes a permission or connection, or when a command fails in a way that suggests the environment changed.
 

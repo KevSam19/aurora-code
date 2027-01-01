@@ -526,14 +526,14 @@ fun EngineScreen(brain: Brain, back: () -> Unit) {
     Page("opencode engine", back) { mod ->
         Column(mod.verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding()) {
             Section("Built-in")
-            Note("AndroidCode runs the official opencode build for linux-arm64-musl from npm through a bundled musl loader. Installed: ${brain.engineVersion ?: "none"}.")
+            Note("Aurora Code runs the official opencode build for linux-arm64-musl from npm through a bundled musl loader. Installed: ${brain.engineVersion ?: "none"}.")
             OutlinedTextField(version, { version = it.trim() }, singleLine = true, label = { Text("Version") },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
             if (versions.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (v in versions.take(10)) FilterChip(v == version, { version = v }, label = { Text(v) })
             }
-            Note("AndroidCode talks to opencode's 2.x HTTP API. ${Installer.DEFAULT_VERSION} is the tested version.")
+            Note("Aurora Code talks to opencode's 2.x HTTP API. ${Installer.DEFAULT_VERSION} is the tested version.")
             TextButton({ brain.reinstallEngine(version) }, enabled = !brain.installing, modifier = Modifier.padding(start = 12.dp)) {
                 Text("Download and use this version")
             }
@@ -541,11 +541,21 @@ fun EngineScreen(brain: Brain, back: () -> Unit) {
             Section("External server")
             Note("Connect to an opencode server that runs elsewhere, for example inside Termux (opencode serve --port 4096) or on a computer. Leave empty to use the built-in engine.")
             OutlinedTextField(url, { url = it.trim() }, singleLine = true, label = { Text("URL") },
-                placeholder = { Text("http://127.0.0.1:4096") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+                placeholder = { Text("https://server.example.com or http://127.0.0.1:4096") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp))
             OutlinedTextField(pass, { pass = it }, singleLine = true, label = { Text("Password (OPENCODE_PASSWORD)") },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp))
             Row(Modifier.padding(horizontal = 12.dp)) {
-                TextButton({ brain.update { it.copy(externalUrl = url, externalPassword = pass) }; brain.restart() }) { Text("Save and connect") }
+                TextButton({
+                    val clean = url.trim().trimEnd('/')
+                    val ok = clean.isEmpty() || clean.startsWith("https://") ||
+                        clean.startsWith("http://127.0.0.1") || clean.startsWith("http://localhost") || clean.startsWith("http://[::1]")
+                    if (!ok) {
+                        brain.notice = "Use an https:// address, or http:// only for localhost / 127.0.0.1."
+                    } else {
+                        brain.update { it.copy(externalUrl = clean, externalPassword = pass) }
+                        brain.restart()
+                    }
+                }) { Text("Save and connect") }
                 if (brain.termux.installed) TextButton({
                     val port = url.substringAfterLast(':', "4096").filter(Char::isDigit).ifEmpty { "4096" }
                     brain.termux.openInTerminal("OPENCODE_PASSWORD='${pass.replace("'", "")}' opencode serve --hostname 127.0.0.1 --port $port")

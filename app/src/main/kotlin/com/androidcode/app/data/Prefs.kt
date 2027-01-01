@@ -18,6 +18,11 @@ data class Prefs(
     val wallpaper: Boolean = false,
     val wallBlur: Float = 12f,
     val wallLight: Float = -0.35f,
+    val fontScale: Float = 1f,
+    val font: String = "default",
+    val animations: Boolean = true,
+    val auroraBg: Boolean = true,
+    val bubbleGradient: Boolean = true,
     val deviceControl: Boolean = false,
     val pinned: List<String> = emptyList(),
     val voiceMode: String = "standard",
@@ -66,14 +71,19 @@ data class Prefs(
         "wallpaper" to wallpaper,
         "wallBlur" to wallBlur.toDouble(),
         "wallLight" to wallLight.toDouble(),
+        "fontScale" to fontScale.toDouble(),
+        "font" to font,
+        "animations" to animations,
+        "auroraBg" to auroraBg,
+        "bubbleGradient" to bubbleGradient,
         "deviceControl" to deviceControl,
         "pinned" to JSONArray(pinned),
         "voiceMode" to voiceMode,
         "voiceLangs" to JSONArray(voiceLangs),
         "voiceLanguage" to voiceLanguage,
         "ramblerProvider" to ramblerProvider,
-        "geminiKey" to geminiKey,
-        "groqKey" to groqKey,
+        "geminiKey" to Secure.encrypt(geminiKey),
+        "groqKey" to Secure.encrypt(groqKey),
         "geminiModel" to geminiModel,
         "groqModel" to groqModel,
         "collapsed" to JSONArray(collapsed),
@@ -81,7 +91,7 @@ data class Prefs(
         "folderUri" to folderUri,
         "engineVersion" to engineVersion,
         "externalUrl" to externalUrl,
-        "externalPassword" to externalPassword,
+        "externalPassword" to Secure.encrypt(externalPassword),
         "netMode" to netMode,
         "autoRotate" to autoRotate,
         "attempts" to attempts,
@@ -120,14 +130,19 @@ data class Prefs(
                 wallpaper = o.optBoolean("wallpaper"),
                 wallBlur = o.optDouble("wallBlur", 12.0).toFloat(),
                 wallLight = o.optDouble("wallLight", -0.35).toFloat(),
+                fontScale = o.optDouble("fontScale", 1.0).toFloat().coerceIn(0.85f, 1.3f),
+                font = o.str("font")?.takeIf { it in setOf("default", "sans", "serif", "mono", "cursive") } ?: "default",
+                animations = o.optBoolean("animations", true),
+                auroraBg = o.optBoolean("auroraBg", true),
+                bubbleGradient = o.optBoolean("bubbleGradient", true),
                 deviceControl = o.optBoolean("deviceControl"),
                 pinned = o.optJSONArray("pinned").strings(),
                 voiceMode = o.str("voiceMode") ?: "standard",
                 voiceLangs = o.optJSONArray("voiceLangs").strings().ifEmpty { listOf("en-US") }.take(5),
                 voiceLanguage = o.str("voiceLanguage") ?: "en-US",
                 ramblerProvider = o.str("ramblerProvider") ?: "gemini",
-                geminiKey = o.str("geminiKey") ?: "",
-                groqKey = o.str("groqKey") ?: "",
+                geminiKey = Secure.decrypt(o.str("geminiKey") ?: ""),
+                groqKey = Secure.decrypt(o.str("groqKey") ?: ""),
                 geminiModel = o.str("geminiModel") ?: "",
                 groqModel = o.str("groqModel") ?: "",
                 collapsed = o.optJSONArray("collapsed").strings(),
@@ -135,10 +150,10 @@ data class Prefs(
                 folderUri = o.str("folderUri") ?: "",
                 engineVersion = o.str("engineVersion") ?: "",
                 externalUrl = o.str("externalUrl") ?: "",
-                externalPassword = o.str("externalPassword") ?: "",
+                externalPassword = Secure.decrypt(o.str("externalPassword") ?: ""),
                 netMode = o.str("netMode") ?: "direct",
                 autoRotate = o.optBoolean("autoRotate", true),
-                attempts = o.optInt("attempts", 15).coerceIn(15, 50),
+                attempts = o.optInt("attempts", 15).coerceIn(1, 50),
                 proxies = o.optJSONArray("proxies").strings(),
                 socks = o.optJSONArray("socks").strings(),
                 proxyListUrl = o.str("proxyListUrl") ?: "",
@@ -157,10 +172,21 @@ data class Prefs(
             )
         }
 
+        @Synchronized
         fun save(context: Context, prefs: Prefs) {
+            val target = file(context)
             val tmp = File(context.filesDir, "prefs.json.tmp")
             tmp.writeText(prefs.json().toString(1))
-            tmp.renameTo(file(context))
+            if (!tmp.renameTo(target)) {
+                runCatching {
+                    java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                }.onFailure {
+                    target.writeText(prefs.json().toString(1))
+                    tmp.delete()
+                }
+            }
         }
     }
 }

@@ -130,7 +130,7 @@ fun SettingsScreen(brain: Brain, back: () -> Unit) {
                 Entry("engine", "opencode engine", "Version ${brain.engineVersion ?: "none"}, or an external server", Icons.Outlined.Memory),
                 Entry("settings:storage", "Storage and cache", "See what takes space and free it", Icons.Outlined.Storage),
                 Entry("settings:data", "Data", "opencode.json, restart, delete chats", Icons.Outlined.Storage),
-                Entry("settings:about", "About", "AndroidCode ${BuildConfig.VERSION_NAME} · made by Ahmed", Icons.Outlined.Info),
+                Entry("settings:about", "About", "Aurora Code ${BuildConfig.VERSION_NAME} · open source", Icons.Outlined.Info),
             ), brain)
             Spacer(Modifier.height(32.dp))
         }
@@ -235,12 +235,12 @@ private fun AboutPage(brain: Brain) {
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Logo(88)
-        Text("AndroidCode", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
+        Text("Aurora Code", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp))
         Text("Version ${BuildConfig.VERSION_NAME}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("The real opencode agent on your phone, free and open source.", textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        Text("The real opencode agent on your phone, polished, private and open source.", textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(50), modifier = Modifier.padding(top = 14.dp)) {
-            Text("Made by Ahmed :3", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold,
+            Text("Aurora Code · based on AndroidCode", color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         }
     }
@@ -314,7 +314,7 @@ private fun StoragePage(brain: Brain) {
     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(24.dp),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Column(Modifier.padding(20.dp)) {
-            Text("AndroidCode uses", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text("Aurora Code uses", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text(if (list == null) "…" else com.androidcode.app.data.Storage.label(total), style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onPrimaryContainer)
             Text("Cache: ${com.androidcode.app.data.Storage.label(freeable)}. Android may clear it by itself when space runs low, and screenshots older than 14 days are removed automatically.",
@@ -413,7 +413,7 @@ private fun VoicePage(brain: Brain) {
                 )
             }
         }
-        Hint("Each language works best when it is downloaded for offline use on the phone. AndroidCode asks Android to download it the first time you use it.")
+        Hint("Each language works best when it is downloaded for offline use on the phone. Aurora Code asks Android to download it the first time you use it.")
     } else {
         Hint("Rambler records everything you say. When you tap the mic again, the recording goes to the AI and comes back as clean text in any language, even several mixed together, with filler words removed. Text appears at the end, not word by word.")
         Text("Service", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
@@ -476,7 +476,7 @@ private fun VoicePage(brain: Brain) {
             }) { Text("Remove") }
             if (saved) Text("Saved on this phone", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
         }
-        Hint("The key is stored only inside AndroidCode's private files on this phone and is sent only to ${if (google) "Google" else "Groq"} with your recordings.")
+        Hint("The key is stored only inside Aurora Code's private files on this phone and is sent only to ${if (google) "Google" else "Groq"} with your recordings.")
         var model by remember(google) { mutableStateOf(if (google) p.geminiModel else p.groqModel) }
         OutlinedTextField(model, { model = it.trim() }, singleLine = true, label = { Text("Model (optional)") },
             placeholder = { Text(if (google) Voice.DEFAULT_GEMINI else Voice.DEFAULT_GROQ) },

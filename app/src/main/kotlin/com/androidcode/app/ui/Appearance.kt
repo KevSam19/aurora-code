@@ -123,6 +123,17 @@ fun LookSettings(brain: Brain) {
         }
     }
     Toggle("Pure black", "Black background in dark mode, for OLED screens", p.amoled) { v -> brain.update { it.copy(amoled = v) } }
+    Toggle("Aurora background", "A soft moving glow behind the app when no chat wallpaper is set", p.auroraBg) { v -> brain.update { it.copy(auroraBg = v) } }
+    Toggle("Smooth animations", "Entrance, screen, and message animations", p.animations) { v -> brain.update { it.copy(animations = v) } }
+    Toggle("Gradient message bubbles", "Use a subtle two-tone gradient for your messages", p.bubbleGradient) { v -> brain.update { it.copy(bubbleGradient = v) } }
+    Text("Font", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val fonts = listOf("default" to "Default", "sans" to "Sans", "serif" to "Serif", "mono" to "Mono", "cursive" to "Cursive")
+        for ((v, label) in fonts) FilterChip(p.font == v, { brain.update { it.copy(font = v) } }, label = { Text(label) })
+    }
+    Text("Text size: ${(p.fontScale * 100).toInt()}%", modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
+    Slider(p.fontScale, { v -> brain.update { it.copy(fontScale = (v * 20).toInt() / 20f) } },
+        valueRange = 0.85f..1.3f, modifier = Modifier.padding(horizontal = 20.dp))
 }
 
 @Composable
@@ -179,7 +190,7 @@ fun ControlSettings(brain: Brain) {
     }
     Text(when {
         on && running -> "On. The model has screen_read, screen_shot, screen_tap, screen_swipe, screen_type, screen_press, open_app and list_apps."
-        on -> "Waiting for Android: in Accessibility, open Installed apps, pick \"AndroidCode: Control my device\" and turn it on. If it is greyed out, open AndroidCode's App info, tap the ⋮ menu and choose \"Allow restricted settings\" first."
+        on -> "Waiting for Android: in Accessibility, open Installed apps, pick \"Aurora Code: Control my device\" and turn it on. If it is greyed out, open Aurora Code's App info, tap the ⋮ menu and choose \"Allow restricted settings\" first."
         else -> "Off. The AI cannot see or touch the screen."
     }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))

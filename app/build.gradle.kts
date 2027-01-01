@@ -9,22 +9,24 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.androidcode.app"
+        applicationId = "com.auroracode.app"
         minSdk = 28
-        targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.2"
+        targetSdk = 36
+        versionCode = 8
+        versionName = "2.0.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
         create("release") {
             val passFile = rootProject.file("keys/androidcode.pass")
-            val pass = if (passFile.exists()) passFile.readText().trim() else "androidcode"
+            val pass = System.getenv("ANDROIDCODE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                ?: passFile.takeIf { it.exists() }?.readText()?.trim()
+                ?: "aurora-local-only"
             storeFile = rootProject.file("keys/androidcode.jks")
-            storePassword = System.getenv("ANDROIDCODE_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: pass
+            storePassword = pass
             keyAlias = System.getenv("ANDROIDCODE_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androidcode"
-            keyPassword = System.getenv("ANDROIDCODE_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: pass
+            keyPassword = pass
         }
     }
 

@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -172,7 +174,7 @@ fun ChatScreen(brain: Brain, openDrawer: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(model?.name ?: if (brain.ready) "Pick a model" else "AndroidCode",
+                        Text(model?.name ?: if (brain.ready) "Pick a model" else "Aurora Code",
                             style = MaterialTheme.typography.titleMedium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
                         if (brain.ready) Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(20.dp))
@@ -186,14 +188,14 @@ fun ChatScreen(brain: Brain, openDrawer: () -> Unit) {
             actions = {
                 IconButton({ brain.openSession(null) }) { Icon(Icons.Outlined.EditNote, "New chat") }
             },
-            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = if (wall) Color.Transparent else MaterialTheme.colorScheme.surface),
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = if (wall || LocalAurora.current) Color.Transparent else MaterialTheme.colorScheme.surface),
         )
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val shown = brain.shown()
             when {
                 !brain.ready -> Starting(brain)
-                id == null || shown.isEmpty() -> Welcome(brain)
+                id == null || shown.isEmpty() -> Welcome(brain) { text = it }
                 else -> {
                     val list = rememberLazyListState()
                     LaunchedEffect(shown.size) { list.animateScrollToItem(0) }
@@ -222,15 +224,17 @@ fun ChatScreen(brain: Brain, openDrawer: () -> Unit) {
                         items(brain.queued.asReversed(), key = { "queued:" + it.id }) { q -> QueuedBubble(brain, q) }
                         if (running && shown.last().role != "assistant") item(key = "dots") { Dots() }
                         items(reversed, key = { it.id }) { m ->
-                            when (m.role) {
-                                "user" -> UserBubble(brain, m, onEdit = { editing = m; text = m.text },
-                                    rewind = { rewindTo(m) }, onOpen = { viewing = it })
-                                "assistant" -> Answer(brain, m, live = running && !m.done,
-                                    last = !running && m.id == lastAnswer, again = { brain.again() },
-                                    rewind = userBefore[m.id]?.let { u -> { rewindTo(u) } }, onOpen = { viewing = it })
-                                "idle" -> if (m.error != null) ErrorCard(m.error) else if (m.outcome == "interrupted")
-                                    Text("Stopped", style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.outline)
+                            MessageEntrance(brain.prefs.animations) {
+                                when (m.role) {
+                                    "user" -> UserBubble(brain, m, onEdit = { editing = m; text = m.text },
+                                        rewind = { rewindTo(m) }, onOpen = { viewing = it })
+                                    "assistant" -> Answer(brain, m, live = running && !m.done,
+                                        last = !running && m.id == lastAnswer, again = { brain.again() },
+                                        rewind = userBefore[m.id]?.let { u -> { rewindTo(u) } }, onOpen = { viewing = it })
+                                    "idle" -> if (m.error != null) ErrorCard(m.error) else if (m.outcome == "interrupted")
+                                        Text("Stopped", style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.outline)
+                                }
                             }
                         }
                     }
@@ -314,16 +318,66 @@ private fun Starting(brain: Brain) {
 }
 
 @Composable
-private fun Welcome(brain: Brain) {
-    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Logo(72)
-        Spacer(Modifier.height(20.dp))
-        Text("How can I help?", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        Text("AndroidCode is a free and open-source app that uses opencode's API, with unlimited usage.",
+private fun MessageEntrance(enabled: Boolean, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(!enabled) }
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            shown = true
+        }
+    }
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(320), label = "msgAlpha")
+    val lift by animateFloatAsState(if (shown) 0f else 26f, tween(380, easing = FastOutSlowInEasing), label = "msgLift")
+    Box(Modifier.fillMaxWidth().graphicsLayer {
+        this.alpha = alpha
+        translationY = lift
+    }) { content() }
+}
+
+@Composable
+private fun Welcome(brain: Brain, onPrompt: (String) -> Unit) {
+    var shown by remember { mutableStateOf(!brain.prefs.animations) }
+    LaunchedEffect(Unit) { shown = true }
+    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(520), label = "welcomeAlpha")
+    val scale by animateFloatAsState(if (shown) 1f else 0.94f, tween(620, easing = FastOutSlowInEasing), label = "welcomeScale")
+    val lift by animateFloatAsState(if (shown) 0f else 24f, tween(560, easing = FastOutSlowInEasing), label = "welcomeLift")
+    Column(
+        Modifier.fillMaxSize().padding(32.dp).graphicsLayer {
+            this.alpha = alpha
+            scaleX = scale
+            scaleY = scale
+            translationY = lift
+        },
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Logo(84)
+        Spacer(Modifier.height(18.dp))
+        Text("Aurora Code", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Text("How can I help?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.height(10.dp))
+        Text("A free, open-source app powered by the opencode engine, ready to help with your phone, code and ideas.",
             textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(22.dp))
+        val prompts = listOf(
+            "What can you do on my phone?",
+            "Inspect my device and network",
+            "Help me write or fix a script",
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            for (prompt in prompts) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { onPrompt(prompt) },
+                ) {
+                    Text(prompt, style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
         OutlinedButton({ brain.screens.add("settings:about") }) { Text("About") }
     }
 }
@@ -360,10 +414,20 @@ private fun UserBubble(brain: Brain, m: Message, onEdit: () -> Unit, rewind: () 
         }
         if (m.text.isNotEmpty()) Box {
             val shape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer, shape = shape,
-                modifier = Modifier.widthIn(max = 320.dp).clip(shape).combinedClickable(onClick = {}, onLongClick = { menu = true }),
-            ) {
+            val fancy = brain.prefs.bubbleGradient
+            val mod = Modifier.widthIn(max = 320.dp).clip(shape)
+                .then(
+                    if (fancy) Modifier.background(
+                        androidx.compose.ui.graphics.Brush.linearGradient(
+                            listOf(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.tertiaryContainer)
+                        ), shape
+                    ) else Modifier
+                )
+                .combinedClickable(onClick = {}, onLongClick = { menu = true })
+            if (fancy) Box(mod) {
+                Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp))
+            } else Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = shape, modifier = mod) {
                 Text(m.text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp))
             }

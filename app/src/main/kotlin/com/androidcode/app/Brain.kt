@@ -23,6 +23,8 @@ import com.androidcode.app.data.Message
 import com.androidcode.app.data.Model
 import com.androidcode.app.data.Part
 import com.androidcode.app.data.Prefs
+import com.androidcode.app.data.readLimited
+import com.androidcode.app.data.readLimitedText
 import com.androidcode.app.data.Session
 import com.androidcode.app.data.jsonOf
 import com.androidcode.app.data.objects
@@ -127,6 +129,9 @@ class Brain(app: Application) : AndroidViewModel(app) {
 
     var notice by mutableStateOf<String?>(null)
 
+    private val saveLatest = java.util.concurrent.atomic.AtomicReference(prefs)
+    private val saveRequests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
     val screens = mutableStateListOf<String>()
     var shared by mutableStateOf<Pair<String, List<String>>?>(null)
 
@@ -148,6 +153,11 @@ class Brain(app: Application) : AndroidViewModel(app) {
             if (prefs.adbAutoConnect && prefs.adbSource != "shizuku") adb.autoConnect()
         }
         runCatching { com.androidcode.app.shell.ShizukuShell.listen() }
+        viewModelScope.launch(Dispatchers.IO) {
+            for (ignored in saveRequests) {
+                runCatching { Prefs.save(ctx, saveLatest.get()) }
+            }
+        }
     }
 
     fun adbAutoConnect() {
@@ -463,8 +473,8 @@ class Brain(app: Application) : AndroidViewModel(app) {
 
     fun update(change: (Prefs) -> Prefs) {
         prefs = change(prefs)
-        val now = prefs
-        viewModelScope.launch(Dispatchers.IO) { Prefs.save(ctx, now) }
+        saveLatest.set(prefs)
+        saveRequests.trySend(Unit)
     }
 
     private fun ref(m: Model) = jsonOf("id" to m.id, "providerID" to m.provider, "variant" to variantOf(m).ifEmpty { null })
@@ -512,6 +522,10 @@ class Brain(app: Application) : AndroidViewModel(app) {
     }
 
     fun send(text: String, pictures: List<String>, now: Boolean = false) {
+        if (!ready) {
+            notice = "The engine is still starting. Wait a moment and try again."
+            return
+        }
         val m = currentModel() ?: return
         open?.let { clearRecovery(it) }
         val local = Message(
@@ -717,7 +731,7 @@ class Brain(app: Application) : AndroidViewModel(app) {
     fun importSession(from: Uri) = viewModelScope.launch {
         guard {
             val text = withContext(Dispatchers.IO) {
-                ctx.contentResolver.openInputStream(from)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                ctx.contentResolver.openInputStream(from)!!.use { it.readLimitedText(8_000_000) }
             }
             val o = JSONObject(text).let { it.optJSONObject("data") ?: it }
             if (!o.has("info") || !o.has("messages")) error("This isn't an opencode chat export")
@@ -774,13 +788,22 @@ class Brain(app: Application) : AndroidViewModel(app) {
 
     suspend fun installSkill(uri: Uri, name: String) {
         withContext(Dispatchers.IO) {
-            val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            val bytes = ctx.contentResolver.openInputStream(uri)!!.use { it.readLimited(12_000_000) }
             if (name.endsWith(".zip", true) || (bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte())) {
                 val entries = mutableListOf<Pair<String, ByteArray>>()
+                var total = 0L
+                var count = 0
                 java.util.zip.ZipInputStream(bytes.inputStream()).use { z ->
                     while (true) {
                         val e = z.nextEntry ?: break
-                        if (!e.isDirectory && !e.name.contains("..")) entries += e.name to z.readBytes()
+                        if (e.isDirectory) continue
+                        val path = e.name
+                        if (path.startsWith("/") || path.contains("\\") || path.split('/').any { it == ".." }) continue
+                        if (++count > 2000) error("The skill archive has too many files")
+                        val data = z.readBytes()
+                        total += data.size
+                        if (total > 32_000_000L) error("The skill archive is too large")
+                        entries += path to data
                     }
                 }
                 val skill = entries.map { it.first }.filter { it.substringAfterLast('/') == "SKILL.md" }.minByOrNull { it.count { c -> c == '/' } }
@@ -791,6 +814,8 @@ class Brain(app: Application) : AndroidViewModel(app) {
                 for ((path, data) in entries) {
                     if (root.isNotEmpty() && !path.startsWith("$root/")) continue
                     val out = File(folder, path.removePrefix(if (root.isEmpty()) "" else "$root/"))
+                    val base = folder.canonicalPath + File.separator
+                    if (!out.canonicalPath.startsWith(base)) continue
                     out.parentFile?.mkdirs()
                     out.writeBytes(data)
                 }

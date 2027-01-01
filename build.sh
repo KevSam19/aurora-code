@@ -15,11 +15,15 @@ if [ -z "$ANDROIDCODE_KEY_PASSWORD" ] && [ -f keys/androidcode.pass ]; then
 fi
 if [ ! -f keys/androidcode.jks ]; then
     mkdir -p keys
-    "$JAVA_HOME/bin/keytool" -genkeypair -keystore keys/androidcode.jks -alias androidcode -storepass androidcode \
-        -keypass androidcode -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=AndroidCode"
+    if [ ! -f keys/androidcode.pass ]; then
+        head -c 24 /dev/urandom | base64 | tr -d '/+=' | head -c 24 > keys/androidcode.pass
+    fi
+    local_pass=$(cat keys/androidcode.pass)
+    "$JAVA_HOME/bin/keytool" -genkeypair -keystore keys/androidcode.jks -alias androidcode -storepass "$local_pass" \
+        -keypass "$local_pass" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Aurora Code"
 fi
 ./gradlew -q :app:assembleRelease
 version=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | cut -d'"' -f2)
 mkdir -p out
-cp app/build/outputs/apk/release/app-release.apk "out/AndroidCode-$version.apk"
-echo "$here/out/AndroidCode-$version.apk"
+cp app/build/outputs/apk/release/app-release.apk "out/Aurora-Code-$version.apk"
+echo "$here/out/Aurora-Code-$version.apk"

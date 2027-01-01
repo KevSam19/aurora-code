@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.Executors
@@ -24,7 +25,7 @@ class ToolReply(val text: String, val imageBase64: String? = null, val mime: Str
 
 class ToolServer {
     private var server: ServerSocket? = null
-    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "mcp").apply { isDaemon = true } }
+    private val pool = Executors.newFixedThreadPool(12) { r -> Thread(r, "mcp").apply { isDaemon = true } }
     private val tools = linkedMapOf<String, Tool>()
     val token: String = ByteArray(24).also { SecureRandom().nextBytes(it) }
         .let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
@@ -54,6 +55,13 @@ class ToolServer {
         server = null
     }
 
+    private fun tokenMatches(header: String?): Boolean {
+        val want = "Bearer $token"
+        val got = header ?: return false
+        if (got.length != want.length) return false
+        return MessageDigest.isEqual(got.toByteArray(Charsets.UTF_8), want.toByteArray(Charsets.UTF_8))
+    }
+
     private fun handle(socket: Socket) {
         socket.use { s ->
             runCatching {
@@ -67,20 +75,42 @@ class ToolServer {
                     val path = first.getOrNull(1) ?: "/"
                     val headers = lines.drop(1).filter { it.contains(':') }
                         .associate { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() }
-                    val length = headers["content-length"]?.toIntOrNull() ?: 0
-                    val body = ByteArray(length)
+                    val keep = !headers["connection"].equals("close", true)
+                    // Authenticate before trusting or reading the body, so an unauthenticated
+                    // local client cannot make us allocate memory or block a worker thread.
+                    if (!tokenMatches(headers["authorization"])) {
+                        respond(s, 401, "application/json", """{"error":"unauthorized"}""", false)
+                        return
+                    }
+                    if (!path.startsWith("/mcp")) {
+                        respond(s, 404, "application/json", """{"error":"not found"}""", false)
+                        return
+                    }
+                    if (headers["transfer-encoding"] != null) {
+                        respond(s, 400, "application/json", """{"error":"content-length required"}""", false)
+                        return
+                    }
+                    val lengthHeader = headers["content-length"]
+                    val length = when {
+                        lengthHeader == null -> 0L
+                        else -> lengthHeader.toLongOrNull() ?: -1L
+                    }
+                    if (length < 0) {
+                        respond(s, 400, "application/json", """{"error":"bad content-length"}""", false)
+                        return
+                    }
+                    if (length > MAX_BODY) {
+                        respond(s, 413, "application/json", """{"error":"body too large"}""", false)
+                        return
+                    }
+                    val body = ByteArray(length.toInt())
                     var at = 0
-                    while (at < length) {
-                        val n = input.read(body, at, length - at)
+                    while (at < body.size) {
+                        val n = input.read(body, at, body.size - at)
                         if (n < 0) return
                         at += n
                     }
-                    val keep = !headers["connection"].equals("close", true)
-                    if (headers["authorization"] != "Bearer $token") {
-                        respond(s, 401, "application/json", """{"error":"unauthorized"}""", keep)
-                    } else if (!path.startsWith("/mcp")) {
-                        respond(s, 404, "application/json", """{"error":"not found"}""", keep)
-                    } else if (method == "GET") {
+                    if (method == "GET") {
                         respond(s, 405, "application/json", """{"error":"no stream"}""", keep)
                     } else if (method == "DELETE") {
                         respond(s, 200, "application/json", "{}", keep)
@@ -114,8 +144,8 @@ class ToolServer {
             "initialize" -> result(id, JSONObject()
                 .put("protocolVersion", params.optString("protocolVersion").ifEmpty { "2025-03-26" })
                 .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", false)))
-                .put("serverInfo", JSONObject().put("name", "androidcode").put("version", "1.0.0"))
-                .put("instructions", "Android device tools from the AndroidCode app: Termux, root, ADB, network and IP changer, device info."))
+                .put("serverInfo", JSONObject().put("name", "aurora-code").put("version", "2.0.0"))
+                .put("instructions", "Android device tools from the Aurora Code app: Termux, root, ADB, network and IP changer, device info."))
             "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 val arr = JSONArray()
@@ -154,7 +184,7 @@ class ToolServer {
 
     private fun respond(s: Socket, code: Int, type: String, body: String, keep: Boolean) {
         val bytes = body.toByteArray(Charsets.UTF_8)
-        val reason = when (code) { 200 -> "OK"; 202 -> "Accepted"; 401 -> "Unauthorized"; 404 -> "Not Found"; else -> "Method Not Allowed" }
+        val reason = when (code) { 200 -> "OK"; 202 -> "Accepted"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 404 -> "Not Found"; 413 -> "Payload Too Large"; else -> "Method Not Allowed" }
         val head = "HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: ${if (keep) "keep-alive" else "close"}\r\n\r\n"
         val out = s.getOutputStream()
         out.write(head.toByteArray(Charsets.ISO_8859_1))
@@ -177,6 +207,8 @@ class ToolServer {
     }
 
     companion object {
+        private const val MAX_BODY = 1_000_000L
+
         fun schema(vararg props: Triple<String, String, String>, required: List<String> = emptyList()): JSONObject {
             val p = JSONObject()
             for ((name, type, desc) in props) p.put(name, JSONObject().put("type", type).put("description", desc))

@@ -19,6 +19,15 @@ class Engine(private val context: Context) {
         .let { Base64.getUrlEncoder().withoutPadding().encodeToString(it) }
 
     var externalUrl: String? = null
+        set(value) {
+            val v = value?.trim()?.trimEnd('/')
+            field = when {
+                v.isNullOrBlank() -> null
+                v.startsWith("https://") -> v
+                v.startsWith("http://127.0.0.1") || v.startsWith("http://localhost") || v.startsWith("http://[::1]") -> v
+                else -> null
+            }
+        }
     var externalPassword: String? = null
 
     val external get() = !externalUrl.isNullOrBlank()

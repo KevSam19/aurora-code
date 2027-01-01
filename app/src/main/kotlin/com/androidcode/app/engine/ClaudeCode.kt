@@ -2,6 +2,7 @@ package com.androidcode.app.engine
 
 import android.content.Context
 import android.net.ConnectivityManager
+import com.androidcode.app.data.readLimitedText
 import com.androidcode.app.data.str
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,6 +12,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.URL
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.zip.GZIPInputStream
 
 class ClaudeCode(private val context: Context, private val engine: Engine) {
@@ -46,33 +49,59 @@ class ClaudeCode(private val context: Context, private val engine: Engine) {
         return (servers + listOf("1.1.1.1", "8.8.8.8")).distinct().take(3).joinToString("") { "nameserver $it\n" }
     }
 
-    suspend fun latest(): Pair<String, String> = withContext(Dispatchers.IO) {
-        val o = JSONObject(fetch("$REGISTRY/latest").use { it.bufferedReader().readText() })
-        o.getString("version") to (o.optJSONObject("dist")?.str("tarball") ?: error("npm: no tarball"))
+    suspend fun latest(): Triple<String, String, String> = withContext(Dispatchers.IO) {
+        val o = JSONObject(fetch("$REGISTRY/latest").use { it.readLimitedText(2_000_000) })
+        val dist = o.optJSONObject("dist") ?: error("npm: no dist")
+        Triple(
+            o.getString("version"),
+            dist.optString("tarball").ifEmpty { error("npm: no tarball") },
+            dist.optString("integrity"),
+        )
     }
 
     suspend fun install(progress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
-        val (version, tarball) = latest()
+        val (version, tarball, integrity) = latest()
+        val parsed = URL(tarball)
+        if (parsed.protocol != "https" || parsed.host != "registry.npmjs.org") error("npm: unexpected download host")
+        if (!integrity.startsWith("sha512-")) error("npm: missing integrity")
         dir.mkdirs()
-        val part = File(dir, "claude.part")
-        val c = URL(tarball).openConnection() as HttpURLConnection
+        val archive = File(dir, "claude.tgz.part")
+        val digest = MessageDigest.getInstance("SHA-512")
+        val c = parsed.openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 60_000
-        c.setRequestProperty("User-Agent", "AndroidCode")
+        c.setRequestProperty("User-Agent", "Aurora Code")
         try {
             if (c.responseCode != 200) error("npm: HTTP ${c.responseCode}")
             val total = c.contentLengthLong
             var done = 0L
-            val counted = object : InputStream() {
-                val inner = c.inputStream
-                override fun read(): Int = inner.read().also { if (it >= 0) progress(++done, total) }
-                override fun read(b: ByteArray, off: Int, len: Int): Int =
-                    inner.read(b, off, len).also { if (it > 0) { done += it; progress(done, total) } }
+            val cap = 200L * 1024 * 1024
+            c.inputStream.use { input ->
+                archive.outputStream().use { out ->
+                    val buf = ByteArray(1 shl 16)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        done += n
+                        if (done > cap) error("npm: download too large")
+                        out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
+                        progress(done, total)
+                    }
+                }
             }
-            if (!Tar.extract(GZIPInputStream(counted.buffered(1 shl 16)), "package/claude", part)) error("npm: no claude in the package")
         } finally {
             c.disconnect()
         }
+        val got = "sha512-" + Base64.getEncoder().encodeToString(digest.digest())
+        if (got != integrity) {
+            archive.delete()
+            error("The engine download is damaged (sha512 mismatch)")
+        }
+        val part = File(dir, "claude.part")
+        val ok = GZIPInputStream(archive.inputStream().buffered(1 shl 16)).use { Tar.extract(it, "package/claude", part) }
+        archive.delete()
+        if (!ok) error("npm: no claude in the package")
         part.setExecutable(true)
         if (!part.renameTo(bin)) error("can't place $bin")
         versionFile.writeText(version)
@@ -137,7 +166,7 @@ class ClaudeCode(private val context: Context, private val engine: Engine) {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 30_000
-        c.setRequestProperty("User-Agent", "AndroidCode")
+        c.setRequestProperty("User-Agent", "Aurora Code")
         if (c.responseCode != 200) error("npm: HTTP ${c.responseCode}")
         return c.inputStream
     }

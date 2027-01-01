@@ -59,7 +59,7 @@ class Termux(private val context: Context) {
 
     suspend fun ready(): String? {
         if (!installed) return "Termux is not installed. Install it from F-Droid or GitHub."
-        if (!permitted) return "AndroidCode has no RUN_COMMAND permission for Termux. Grant it in Android settings > Apps > AndroidCode > Permissions > Additional permissions."
+        if (!permitted) return "Aurora Code has no RUN_COMMAND permission for Termux. Grant it in Android settings > Apps > AndroidCode > Permissions > Additional permissions."
         if (healthy) return null
         val probe = runRaw("echo AC_OK", home, 9_000)
         if (probe.exitCode == 0 && probe.stdout.contains("AC_OK")) {
@@ -77,7 +77,7 @@ class Termux(private val context: Context) {
 
     private suspend fun runRaw(command: String, workdir: String? = null, timeoutMs: Long = 120_000): ShellResult {
         if (!installed) return ShellResult("", "", -1, "Termux is not installed")
-        if (!permitted) return ShellResult("", "", -1, "AndroidCode has no RUN_COMMAND permission for Termux. Grant it in Android settings > Apps > AndroidCode > Permissions > Additional permissions")
+        if (!permitted) return ShellResult("", "", -1, "Aurora Code has no RUN_COMMAND permission for Termux. Grant it in Android settings > Apps > AndroidCode > Permissions > Additional permissions")
         val id = counter.incrementAndGet()
         val wait = CompletableDeferred<Bundle?>()
         pending[id] = wait
@@ -102,8 +102,8 @@ class Termux(private val context: Context) {
             val err = bundle.getInt("err", -1)
             val errmsg = bundle.getString("errmsg")
             ShellResult(
-                stdout = bundle.getString("stdout").orEmpty(),
-                stderr = bundle.getString("stderr").orEmpty(),
+                stdout = bundle.getString("stdout").orEmpty().take(200_000),
+                stderr = bundle.getString("stderr").orEmpty().take(50_000),
                 exitCode = bundle.getInt("exitCode", if (err > 0 && err != -1) err else 0),
                 error = errmsg?.takeIf { it.isNotBlank() && err != -1 },
             )

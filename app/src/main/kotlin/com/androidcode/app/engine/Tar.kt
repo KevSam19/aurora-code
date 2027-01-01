@@ -4,6 +4,8 @@ import java.io.File
 import java.io.InputStream
 
 object Tar {
+    private const val MAX_ENTRY_SIZE = 160L * 1024 * 1024
+
     fun extract(input: InputStream, name: String, out: File): Boolean {
         val header = ByteArray(512)
         while (true) {
@@ -12,7 +14,8 @@ object Tar {
             val entry = String(header, 0, 100).trimEnd('\u0000')
             val prefix = String(header, 345, 155).trimEnd('\u0000')
             val path = if (prefix.isNotEmpty()) "$prefix/$entry" else entry
-            val size = String(header, 124, 12).trim('\u0000', ' ').toLong(8)
+            val size = String(header, 124, 12).trim('\u0000', ' ').toLongOrNull(8) ?: return false
+            if (size < 0 || size > MAX_ENTRY_SIZE) return false
             val padded = (size + 511) / 512 * 512
             if (path == name) {
                 out.outputStream().use { o ->

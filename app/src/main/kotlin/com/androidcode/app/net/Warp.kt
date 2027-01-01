@@ -2,6 +2,7 @@ package com.androidcode.app.net
 
 import android.content.Context
 import android.net.VpnService
+import com.androidcode.app.data.Secure
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
@@ -20,7 +21,7 @@ import java.util.TimeZone
 class Warp(private val context: Context) {
     private val backend by lazy { GoBackend(context) }
     private val tunnel = object : Tunnel {
-        override fun getName() = "androidcode-warp"
+        override fun getName() = "aurora-code-warp"
         override fun onStateChange(newState: Tunnel.State) {}
     }
     private val profileFile get() = File(context.filesDir, "warp.json")
@@ -63,7 +64,7 @@ class Warp(private val context: Context) {
             val addr = conf.getJSONObject("interface").getJSONObject("addresses")
             val peer = conf.getJSONArray("peers").getJSONObject(0)
             val profile = JSONObject()
-                .put("privateKey", keys.privateKey.toBase64())
+                .put("privateKey", Secure.encrypt(keys.privateKey.toBase64()))
                 .put("address", addr.optString("v4"))
                 .put("address6", addr.optString("v6"))
                 .put("peerKey", peer.getString("public_key"))
@@ -80,7 +81,7 @@ class Warp(private val context: Context) {
             p.optString("address6").takeIf { it.isNotEmpty() }?.let { "$it/128" }).joinToString(", ")
         return """
             [Interface]
-            PrivateKey = ${p.getString("privateKey")}
+            PrivateKey = ${Secure.decrypt(p.getString("privateKey"))}
             Address = $addresses
             DNS = 1.1.1.1, 1.0.0.1
             MTU = 1280

@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
+import com.androidcode.app.data.readLimitedText
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -38,23 +39,34 @@ object Installer {
         }
     }
 
+    private val VERSION = Regex("^[0-9]+\.[0-9]+\.[0-9]+$")
+
     suspend fun available(): List<String> = withContext(Dispatchers.IO) {
-        val o = JSONObject(fetch(REGISTRY).use { it.bufferedReader().readText() })
-        o.optJSONObject("versions")?.keys()?.asSequence()?.filter { !it.contains("-") }?.toList()?.takeLast(15)?.reversed() ?: emptyList()
+        val o = JSONObject(fetch(REGISTRY).use { it.readLimitedText(4_000_000) })
+        val keys = o.optJSONObject("versions")?.keys()?.asSequence()?.filter { VERSION.matches(it) }?.toList() ?: emptyList()
+        keys.sortedWith(compareBy(
+            { it.substringBefore('.').toIntOrNull() ?: 0 },
+            { it.substringAfter('.').substringBefore('.').toIntOrNull() ?: 0 },
+            { it.substringAfterLast('.').toIntOrNull() ?: 0 },
+        )).takeLast(15).reversed()
     }
 
     suspend fun install(context: Context, version: String, progress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
-        val meta = JSONObject(fetch("$REGISTRY/$version").use { it.bufferedReader().readText() })
+        if (!VERSION.matches(version)) error("Invalid engine version")
+        val meta = JSONObject(fetch("$REGISTRY/$version").use { it.readLimitedText(2_000_000) })
         val dist = meta.optJSONObject("dist") ?: error("npm: no dist for $version")
         val tarball = dist.optString("tarball").ifEmpty { error("npm: no tarball") }
         val integrity = dist.optString("integrity")
+        if (!integrity.startsWith("sha512-")) error("npm: missing integrity")
+        val parsed = URL(tarball)
+        if (parsed.protocol != "https" || parsed.host != "registry.npmjs.org") error("npm: unexpected download host")
         val dir = dir(context).apply { mkdirs() }
         val archive = File(dir, "cli.tgz.part")
         val digest = MessageDigest.getInstance("SHA-512")
-        val c = URL(tarball).openConnection() as HttpURLConnection
+        val c = parsed.openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 60_000
-        c.setRequestProperty("User-Agent", "AndroidCode")
+        c.setRequestProperty("User-Agent", "Aurora Code")
         try {
             if (c.responseCode != 200) error("npm: HTTP ${c.responseCode}")
             val total = c.contentLengthLong
@@ -62,12 +74,14 @@ object Installer {
             c.inputStream.use { input ->
                 archive.outputStream().use { out ->
                     val buf = ByteArray(1 shl 16)
+                    val cap = 300L * 1024 * 1024
                     while (true) {
                         val n = input.read(buf)
                         if (n < 0) break
+                        done += n
+                        if (done > cap) error("npm: download too large")
                         out.write(buf, 0, n)
                         digest.update(buf, 0, n)
-                        done += n
                         progress(done, total)
                     }
                 }
@@ -75,12 +89,10 @@ object Installer {
         } finally {
             c.disconnect()
         }
-        if (integrity.startsWith("sha512-")) {
-            val got = "sha512-" + Base64.getEncoder().encodeToString(digest.digest())
-            if (got != integrity) {
-                archive.delete()
-                error("The engine download is damaged (sha512 mismatch)")
-            }
+        val got = "sha512-" + Base64.getEncoder().encodeToString(digest.digest())
+        if (got != integrity) {
+            archive.delete()
+            error("The engine download is damaged (sha512 mismatch)")
         }
         val part = File(dir, "opencode.part")
         val ok = GZIPInputStream(archive.inputStream().buffered(1 shl 16)).use { Tar.extract(it, "package/bin/opencode", part) }
@@ -102,7 +114,7 @@ object Installer {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 20_000
         c.readTimeout = 30_000
-        c.setRequestProperty("User-Agent", "AndroidCode")
+        c.setRequestProperty("User-Agent", "Aurora Code")
         c.setRequestProperty("Accept", "application/json")
         if (c.responseCode != 200) error("npm: HTTP ${c.responseCode}")
         return c.inputStream

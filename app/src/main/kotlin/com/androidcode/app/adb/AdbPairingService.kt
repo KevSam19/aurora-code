@@ -316,7 +316,7 @@ class AdbPairingService : AccessibilityService() {
     }
 
     private fun hosts(packageName: String?): Boolean =
-        packageName?.contains("settings", true) == true
+        packageName != null && packageName in SETTINGS_PACKAGES
 
     companion object {
         @Volatile
@@ -325,6 +325,19 @@ class AdbPairingService : AccessibilityService() {
         @Volatile
         var driveRequested = false
 
+        private val SETTINGS_PACKAGES = setOf(
+            "com.android.settings",
+            "com.android.settings.intelligence",
+            "com.google.android.settings.intelligence",
+            "com.samsung.android.settings",
+            "com.miui.securitycenter",
+            "com.coloros.settings",
+            "com.oplus.settings",
+            "com.huawei.settings",
+            "com.hihonor.settings",
+            "com.transsion.settings",
+            "com.mediatek.settings",
+        )
         private val WIRELESS_TEXTS = setOf("Wireless debugging")
         private val PAIR_CODE_TEXTS = setOf("Pair device with pairing code", "Pair new device")
         private val CODE = Regex("""(?<!\d)\d{6}(?!\d)""")

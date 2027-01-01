@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.androidcode.app.data.readLimitedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -76,15 +77,15 @@ object ShizukuShell {
     suspend fun run(command: String, workdir: String? = null, timeoutMs: Long = 120_000): ShellResult = withContext(Dispatchers.IO) {
         if (!Shizuku.pingBinder()) return@withContext ShellResult("", "", -1, "Shizuku is not running. Open Shizuku and start it")
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED)
-            return@withContext ShellResult("", "", -1, "AndroidCode has no Shizuku permission. Grant it in AndroidCode > Settings > Termux, root and ADB")
+            return@withContext ShellResult("", "", -1, "Aurora Code has no Shizuku permission. Grant it in Aurora Code > Settings > Termux, root and ADB")
         val full = if (workdir.isNullOrBlank()) command else "cd '${workdir.replace("'", "'\\''")}' 2>/dev/null; $command"
         val process = runCatching { spawn(full) }.getOrElse {
             return@withContext ShellResult("", "", -1, "Shizuku could not start the command: ${it.cause?.message ?: it.message}")
         }
         runCatching { process.outputStream.close() }
         coroutineScope {
-            val out = async(Dispatchers.IO) { process.inputStream.bufferedReader().readText() }
-            val err = async(Dispatchers.IO) { process.errorStream.bufferedReader().readText() }
+            val out = async(Dispatchers.IO) { process.inputStream.readLimitedText(MAX + 4096) }
+            val err = async(Dispatchers.IO) { process.errorStream.readLimitedText(MAX + 4096) }
             val finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
             if (!finished) {
                 process.destroy()

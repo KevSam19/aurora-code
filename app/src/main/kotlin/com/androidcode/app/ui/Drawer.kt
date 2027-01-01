@@ -121,7 +121,7 @@ fun Drawer(brain: Brain, close: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, top = 16.dp, end = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Logo(40)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("AndroidCode", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Text("Aurora Code", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 val inf = brain.infinite
                 Text("${com.androidcode.app.net.Infinite.label(inf.active)} · ${if (inf.working) "Connecting…" else "Connected"}",
                     style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
