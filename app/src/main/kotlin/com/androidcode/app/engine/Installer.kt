@@ -39,7 +39,7 @@ object Installer {
         }
     }
 
-    private val VERSION = Regex("^[0-9]+\.[0-9]+\.[0-9]+$")
+    private val VERSION = Regex("""^[0-9]+\.[0-9]+\.[0-9]+$""")
 
     suspend fun available(): List<String> = withContext(Dispatchers.IO) {
         val o = JSONObject(fetch(REGISTRY).use { it.readLimitedText(4_000_000) })
