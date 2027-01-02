@@ -382,7 +382,11 @@ class EmbeddedTermux(private val ctx: Context) {
         val cmd = mutableListOf<String>()
         cmd += "/system/bin/linker64"
         cmd += prootBin.absolutePath
-        cmd += listOf("--link2symlink", "--kill-on-exit", "-r", "/")
+        // Do not pass --link2symlink: Android denies hardlink() in app data,
+        // and proot's symlink emulation leaves dangling links for tools like
+        // git that hardlink a temporary object then unlink it. Without the
+        // flag git falls back to copying and package installs keep working.
+        cmd += listOf("--kill-on-exit", "-r", "/")
         cmd += listOf("-b", "${prefix.absolutePath}:$GUEST_PREFIX")
         cmd += listOf("-b", "${homeDir.absolutePath}:$GUEST_HOME")
         cmd += listOf("-b", "${cacheDir.absolutePath}:/data/data/com.termux/cache")
