@@ -18,6 +18,7 @@ keys/
 
 engine/dl/
 app/src/main/jniLibs/
+app/src/main/assets/termux/
 
 *.apk
 *.aab

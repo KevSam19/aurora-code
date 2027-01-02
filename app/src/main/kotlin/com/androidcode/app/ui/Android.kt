@@ -287,6 +287,7 @@ fun AndroidScreen(brain: Brain, back: () -> Unit) {
     var adbHost by remember { mutableStateOf(brain.prefs.adbHost) }
     var adbPort by remember { mutableStateOf(brain.prefs.adbPort.toString()) }
     var pairing by remember { mutableStateOf(false) }
+    var removeRuntime by remember { mutableStateOf(false) }
     val adbPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
     val adbPermissions = buildList {
         if (android.os.Build.VERSION.SDK_INT >= 33) add(android.Manifest.permission.NEARBY_WIFI_DEVICES)
@@ -295,12 +296,64 @@ fun AndroidScreen(brain: Brain, back: () -> Unit) {
     val missingAdbPermissions = adbPermissions.filter { context.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
     Page("Termux, root and ADB", back) { mod ->
         Column(mod.verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding()) {
-            Section("Termux")
+            Section("Termux (built in)")
+            val emb = brain.embedded
             val t = brain.termux
+            if (!emb.installed) {
+                Note("Termux runs inside Aurora Code now: bash, pkg/apt and packages like Python, Node.js, Git and clang work without the Termux app.")
+                if (emb.installing) {
+                    Row(Modifier.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Text(
+                            "${(emb.progress * 100).toInt()}% · ${emb.status}",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(start = 10.dp),
+                        )
+                    }
+                } else {
+                    emb.error?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                        )
+                    }
+                    OutlinedButton(
+                        { scope.launch { emb.ensureInstalled() } },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) { Text("Install Termux runtime") }
+                }
+            } else {
+                Note("Installed. Bash, pkg/apt, Python, Node.js, Git and other packages run inside Aurora Code. The external Termux app is not needed.")
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedButton({ brain.screens.add("terminal") }) { Text("Open terminal") }
+                    OutlinedButton({ brain.screens.add("packages") }) { Text("Packages") }
+                }
+                Row(Modifier.padding(horizontal = 12.dp)) {
+                    TextButton({
+                        running = true
+                        scope.launch {
+                            output = emb.run(
+                                "uname -a; id; pkg --version | head -n 1; python --version 2>/dev/null || true; node --version 2>/dev/null || true",
+                                brain.folder().absolutePath,
+                                60_000,
+                            ).text()
+                            running = false
+                        }
+                    }, enabled = !running) { Text("Check runtime") }
+                    TextButton({ removeRuntime = true }) { Text("Remove runtime") }
+                }
+            }
+            SwitchRow("Termux tools for the model", "termux_run and termux_open use the built-in Termux", brain.prefs.termuxTools) { v ->
+                brain.update { it.copy(termuxTools = v) }
+            }
+
+            Section("Termux app (optional fallback)")
             Note(when {
-                !t.installed -> "Termux is not installed. Install it from F-Droid or GitHub (not Google Play)."
-                !t.permitted -> "Termux is installed. Grant AndroidCode the \"Run commands in Termux environment\" permission."
-                else -> "Connected. The model can run commands in Termux with the termux_run tool."
+                !t.externalInstalled -> "Not installed. This is optional: the built-in Termux above is used by the model."
+                !t.permitted -> "Installed. Grant AndroidCode the \"Run commands in Termux environment\" permission if you want the external app as a fallback."
+                else -> "Connected as a fallback. The built-in Termux above is preferred."
             })
             var permitted by remember { mutableStateOf(t.permitted) }
             val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -309,11 +362,11 @@ fun AndroidScreen(brain: Brain, back: () -> Unit) {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + context.packageName)))
                 }
             }
-            if (t.installed && !permitted) TextButton({ ask.launch(Termux.PERMISSION) }, Modifier.padding(start = 12.dp)) {
+            if (t.externalInstalled && !permitted) TextButton({ ask.launch(Termux.PERMISSION) }, Modifier.padding(start = 12.dp)) {
                 Text("Allow AndroidCode to run commands in Termux")
             }
-            if (t.installed) {
-                Note("Once, in Termux, allow other apps to run commands. Copy this line, paste it into Termux and press enter:")
+            if (t.externalInstalled) {
+                Note("External Termux only: copy this line, paste it into Termux and press enter to allow other apps to run commands:")
                 SelectionContainer {
                     Text(Termux.SETUP, fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
@@ -322,9 +375,6 @@ fun AndroidScreen(brain: Brain, back: () -> Unit) {
                     TextButton({ clipboard.setText(AnnotatedString(Termux.SETUP)) }) { Text("Copy") }
                     TextButton({ t.open() }) { Text("Open Termux") }
                 }
-            }
-            SwitchRow("Termux tools for the model", "termux_run and termux_open", brain.prefs.termuxTools) { v ->
-                brain.update { it.copy(termuxTools = v) }
             }
 
             Section("Root")
@@ -427,8 +477,12 @@ fun AndroidScreen(brain: Brain, back: () -> Unit) {
             Row(Modifier.padding(horizontal = 12.dp)) {
                 TextButton({
                     running = true
-                    scope.launch { output = t.run(command, brain.folder().absolutePath).text(); running = false }
-                }, enabled = !running && t.installed) { Text("Run in Termux") }
+                    scope.launch {
+                        output = if (emb.installed) emb.run(command, brain.folder().absolutePath).text()
+                        else t.run(command, brain.folder().absolutePath).text()
+                        running = false
+                    }
+                }, enabled = !running && (emb.installed || t.installed)) { Text(if (emb.installed) "Run in Termux" else "Run in external Termux") }
                 TextButton({
                     running = true
                     scope.launch { output = com.androidcode.app.shell.Root.run(command, brain.folder().absolutePath).text(); running = false }
@@ -446,6 +500,23 @@ fun AndroidScreen(brain: Brain, back: () -> Unit) {
             }
             Spacer(Modifier.height(32.dp))
         }
+    }
+    if (removeRuntime) {
+        AlertDialog(
+            onDismissRequest = { removeRuntime = false },
+            title = { Text("Remove the built-in Termux?") },
+            text = { Text("This deletes its Linux userland, installed packages and home folder inside Aurora Code. The Termux app on the phone, if any, is not touched.") },
+            confirmButton = {
+                TextButton({
+                    removeRuntime = false
+                    com.androidcode.app.termux.TerminalSessions.closeAll(context)
+                    brain.embedded.remove()
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton({ removeRuntime = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -556,10 +627,16 @@ fun EngineScreen(brain: Brain, back: () -> Unit) {
                         brain.restart()
                     }
                 }) { Text("Save and connect") }
-                if (brain.termux.installed) TextButton({
+                if (brain.embedded.installed || brain.termux.installed) TextButton({
                     val port = url.substringAfterLast(':', "4096").filter(Char::isDigit).ifEmpty { "4096" }
-                    brain.termux.openInTerminal("OPENCODE_PASSWORD='${pass.replace("'", "")}' opencode serve --hostname 127.0.0.1 --port $port")
-                }) { Text("Start in Termux") }
+                    val cmd = "OPENCODE_PASSWORD='${pass.replace("'", "")}' opencode serve --hostname 127.0.0.1 --port $port"
+                    if (brain.embedded.installed) {
+                        com.androidcode.app.termux.TerminalSessions.requestOpen(cmd, null)
+                        brain.screens.add("terminal")
+                    } else {
+                        brain.termux.openInTerminal(cmd)
+                    }
+                }) { Text(if (brain.embedded.installed) "Start in Terminal" else "Start in Termux") }
             }
             Spacer(Modifier.height(32.dp))
         }

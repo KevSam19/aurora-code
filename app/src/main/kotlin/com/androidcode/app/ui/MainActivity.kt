@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.lifecycle.lifecycleScope
 import com.androidcode.app.Brain
+import com.androidcode.app.termux.TerminalSessions
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -51,8 +52,14 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) take(intent)
-        if (brain.termux.installed && !brain.termux.permitted) {
+        if (brain.termux.externalInstalled && !brain.termux.permitted) {
             runCatching { requestPermissions(arrayOf(com.androidcode.app.shell.Termux.PERMISSION), 7) }
+        }
+        lifecycleScope.launch {
+            for (request in TerminalSessions.openRequests) {
+                TerminalSessions.pending = request
+                if (brain.screens.lastOrNull() != "terminal") brain.screens.add("terminal")
+            }
         }
         if (Build.VERSION.SDK_INT >= 33) {
             val asked = getSharedPreferences("aurora", MODE_PRIVATE).getBoolean("asked_notifications", false)
@@ -92,7 +99,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun take(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
+        if (intent?.action != Intent.ACTION_SEND) {
+            intent?.getStringExtra("screen")?.let { target ->
+                if (brain.screens.lastOrNull() != target) brain.screens.add(target)
+            }
+            return
+        }
         val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         val uri = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
             else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_STREAM)
@@ -165,6 +177,8 @@ private fun Root(brain: Brain) {
             screen == "limits" -> LimitsScreen(brain, back)
             screen == "tools" -> ToolsScreen(brain, back)
             screen == "network" -> NetworkScreen(brain, back)
+            screen == "terminal" -> com.androidcode.app.termux.TerminalScreen(brain, back)
+            screen == "packages" -> com.androidcode.app.termux.PackagesScreen(brain, back)
             screen == "android" -> AndroidScreen(brain, back)
             screen == "autojb" -> ProfilesScreen(brain, back)
             screen == "engine" -> EngineScreen(brain, back)

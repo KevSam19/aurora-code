@@ -12,8 +12,8 @@ android {
         applicationId = "com.auroracode.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.1.0"
+        versionCode = 10
+        versionName = "2.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -25,7 +25,10 @@ android {
                 ?: "aurora-local-only"
             storeFile = rootProject.file("keys/androidcode.jks")
             storePassword = pass
-            keyAlias = System.getenv("ANDROIDCODE_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androidcode"
+            val aliasFile = rootProject.file("keys/androidcode.alias")
+            keyAlias = System.getenv("ANDROIDCODE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+                ?: aliasFile.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }
+                ?: "aurora"
             keyPassword = pass
         }
     }
@@ -56,8 +59,14 @@ android {
     }
     packaging {
         jniLibs.useLegacyPackaging = true
-        jniLibs.keepDebugSymbols += setOf("**/libldmusl.so", "**/libacstdcxx.so", "**/libacgcc.so", "**/libopencode.so", "**/libclaude.so", "**/libroot.so")
+        jniLibs.keepDebugSymbols += setOf(
+            "**/libldmusl.so", "**/libacstdcxx.so", "**/libacgcc.so", "**/libopencode.so",
+            "**/libclaude.so", "**/libroot.so", "**/libprootloader.so", "**/libacpty.so",
+        )
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/AL2.0", "META-INF/LGPL2.1")
+    }
+    androidResources {
+        noCompress += "zip"
     }
 }
 

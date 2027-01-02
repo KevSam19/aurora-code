@@ -9,6 +9,7 @@ if [ ! -f local.properties ]; then
     echo "sdk.dir=$sdk" > local.properties
 fi
 [ -f app/src/main/jniLibs/arm64-v8a/libldmusl.so ] || engine/fetch-runtime.sh
+./engine/fetch-termux.sh
 if [ -z "$ANDROIDCODE_KEY_PASSWORD" ] && [ -f keys/androidcode.pass ]; then
     ANDROIDCODE_KEY_PASSWORD=$(cat keys/androidcode.pass)
     export ANDROIDCODE_KEY_PASSWORD
@@ -19,8 +20,9 @@ if [ ! -f keys/androidcode.jks ]; then
         head -c 24 /dev/urandom | base64 | tr -d '/+=' | head -c 24 > keys/androidcode.pass
     fi
     local_pass=$(cat keys/androidcode.pass)
-    "$JAVA_HOME/bin/keytool" -genkeypair -keystore keys/androidcode.jks -alias androidcode -storepass "$local_pass" \
+    "$JAVA_HOME/bin/keytool" -genkeypair -keystore keys/androidcode.jks -alias aurora -storepass "$local_pass" \
         -keypass "$local_pass" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Aurora Code"
+    printf '%s\n' aurora > keys/androidcode.alias
 fi
 ./gradlew -q :app:assembleRelease
 version=$(grep -o 'versionName = "[^"]*"' app/build.gradle.kts | cut -d'"' -f2)

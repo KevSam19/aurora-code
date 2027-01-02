@@ -43,6 +43,8 @@ import com.androidcode.app.adb.AdbService
 import com.androidcode.app.control.Control
 import com.androidcode.app.shell.Root
 import com.androidcode.app.shell.Termux
+import com.androidcode.app.termux.EmbeddedTermux
+import com.androidcode.app.termux.TerminalSessions
 import com.androidcode.app.engine.EngineService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +64,8 @@ class Brain(app: Application) : AndroidViewModel(app) {
     val engine = Engine(app)
     val api = Api(engine)
     val claude = ClaudeCode(app, engine)
-    val termux = Termux(app)
+    val embedded = EmbeddedTermux(app)
+    val termux = Termux(app, embedded)
     val infinite = Infinite(app, termux) { prefs }
     val tools = ToolServer()
     private val ownDir get() = File(engine.home, ".config/androidcode")
@@ -1337,7 +1340,7 @@ class Brain(app: Application) : AndroidViewModel(app) {
         ensureNotifChannel()
         val S = ToolServer.Companion
         tools.register(Tool("device_info",
-            "Facts about this exact phone and what AndroidCode can do on it: device model and codename, Android version, app version, root, ADB, accessibility device control, Termux, storage access, network and working folder. Call it before a task that depends on the device, not during ordinary chat.",
+            "Facts about this exact phone and what AndroidCode can do on it: device model and codename, Android version, app version, root, ADB, accessibility device control, built-in Termux runtime, storage access, network and working folder. Call it before a task that depends on the device, not during ordinary chat.",
             S.schema()) {
             buildString {
                 append("device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" (").append(Build.DEVICE).append(")\n")
@@ -1352,7 +1355,12 @@ class Brain(app: Application) : AndroidViewModel(app) {
                 else append("adb: ").append(when { adb.connected -> "connected (${adb.mode}) at ${adb.host}:${adb.port}"; adb.connecting -> "connecting"; else -> adb.status }).append('\n')
                 append("adb tools: ").append(prefs.adbTools).append(", auto-connect: ").append(prefs.adbAutoConnect).append('\n')
                 append("device control: setting ").append(if (prefs.deviceControl) "on" else "off").append(", accessibility service ").append(if (Control.running) "running" else if (Control.enabledInSettings(ctx)) "enabled but not connected" else "not enabled").append('\n')
-                append("termux: ").append(if (!termux.installed) "not installed" else if (termux.permitted) "installed, RUN_COMMAND granted" else "installed, RUN_COMMAND permission missing").append('\n')
+                append("termux: ").append(when {
+                    embedded.installed -> "built-in runtime installed"
+                    embedded.installing -> "built-in runtime installing"
+                    else -> "built-in runtime not installed"
+                }).append('\n')
+                append("termux app (external): ").append(if (!termux.externalInstalled) "not installed" else if (termux.permitted) "installed, RUN_COMMAND granted" else "installed, RUN_COMMAND permission missing").append('\n')
                 append("psiphon tunnel core: ").append(if (infinite.psiphon.embedded()) "built-in" else "not available").append('\n')
                 append("WARP: built-in (per-app VPN)").append('\n')
                 append("lantern app: ").append(if (infinite.lantern.installed()) "installed" else "not installed").append('\n')
@@ -1364,20 +1372,35 @@ class Brain(app: Application) : AndroidViewModel(app) {
             }
         })
         tools.register(Tool("termux_run",
-            "Run a bash command inside Termux (full Linux userland with pkg/apt, python, node, git, clang...) and return stdout, stderr and exit code. Termux has its own HOME (/data/data/com.termux/files/home); shared storage is at /storage/emulated/0 once termux-setup-storage was run. Install packages with 'pkg install -y NAME'.",
+            "Run a bash command inside Aurora Code's built-in Termux: a full Linux userland with pkg/apt, python, node, git, clang and more. It runs inside this app without needing the Termux app installed. HOME is /data/data/com.termux/files/home and shared storage is /storage/emulated/0. Install packages with 'pkg install -y NAME'. Returns stdout, stderr and the exit code.",
             S.schema(Triple("command", "string", "bash command line"), Triple("workdir", "string", "optional working directory"),
                 Triple("timeout_seconds", "integer", "optional, default 120, max 1800"), required = listOf("command"))) { a ->
             if (!prefs.termuxTools) error("Termux tools are turned off in AndroidCode settings")
-            termux.run(a.getString("command"), a.optString("workdir").ifBlank { null },
-                a.optLong("timeout_seconds", 120).coerceIn(5, 1800) * 1000).text()
+            val command = a.getString("command")
+            val workdir = a.optString("workdir").ifBlank { null }
+            val timeoutMs = a.optLong("timeout_seconds", 120).coerceIn(5, 1800) * 1000
+            if (embedded.installed || embedded.assetsReady()) {
+                embedded.run(command, workdir, timeoutMs, autoInstall = true).text()
+            } else {
+                // Development builds without bundled Termux assets may still fall
+                // back to an external Termux app if the person connected one.
+                termux.run(command, workdir, timeoutMs).text()
+            }
         })
         tools.register(Tool("termux_open",
-            "Open a visible Termux terminal session that runs a command, for interactive programs or long-running servers the person should watch.",
+            "Open a visible terminal session inside Aurora Code that runs a command, for interactive programs or long-running servers the person should watch. Uses the built-in Termux runtime.",
             S.schema(Triple("command", "string", "bash command line"), Triple("workdir", "string", "optional working directory"), required = listOf("command"))) { a ->
             if (!prefs.termuxTools) error("Termux tools are turned off in AndroidCode settings")
-            if (!termux.installed) error("Termux is not installed")
-            termux.openInTerminal(a.getString("command"), a.optString("workdir").ifBlank { null })
-            "Opened in Termux"
+            val command = a.getString("command")
+            val workdir = a.optString("workdir").ifBlank { null }
+            if (embedded.installed || embedded.assetsReady()) {
+                TerminalSessions.requestOpen(command, workdir)
+                "Opening in the built-in Aurora Code terminal"
+            } else {
+                if (!termux.externalInstalled) error("Termux is not available")
+                termux.openInTerminal(command, workdir)
+                "Opened in Termux"
+            }
         })
         tools.register(Tool("root_run",
             "Run a shell command as root (su) on the phone and return stdout, stderr and exit code. Only works on rooted phones where AndroidCode was granted superuser. Be careful: root can break the system.",

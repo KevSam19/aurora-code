@@ -395,11 +395,18 @@ class Infinite(private val context: Context, private val termux: Termux, private
         val host = p.torHost.ifBlank { "127.0.0.1" }
         val port = p.torPort
         if (!withContext(Dispatchers.IO) { reachable(host, port) }) {
-            if (termux.installed && termux.permitted) {
-                note("Tor: starting it in Termux…")
-                termux.run("command -v tor >/dev/null || pkg install -y tor >/dev/null 2>&1; pgrep -x tor >/dev/null || tor --RunAsDaemon 1 --SocksPort $port >/dev/null 2>&1; echo started", timeoutMs = 300_000)
-            } else {
-                error("No Tor on $host:$port. Start Orbot or connect Termux")
+            val cmd = "command -v tor >/dev/null || pkg install -y tor >/dev/null 2>&1; pgrep -x tor >/dev/null || tor --RunAsDaemon 1 --SocksPort $port >/dev/null 2>&1; echo started"
+            val emb = termux.embedded
+            when {
+                emb != null && emb.installed -> {
+                    note("Tor: starting it in the built-in Termux…")
+                    emb.run(cmd, timeoutMs = 300_000)
+                }
+                termux.externalInstalled && termux.permitted -> {
+                    note("Tor: starting it in Termux…")
+                    termux.run(cmd, timeoutMs = 300_000)
+                }
+                else -> error("No Tor on $host:$port. Start Orbot or install the built-in Termux in Settings > Termux, root and ADB")
             }
             var waited = 0
             while (!withContext(Dispatchers.IO) { reachable(host, port) }) {

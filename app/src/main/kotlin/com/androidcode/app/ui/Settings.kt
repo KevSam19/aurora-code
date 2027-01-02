@@ -117,8 +117,10 @@ fun SettingsScreen(brain: Brain, back: () -> Unit) {
             ), brain)
             Group("Phone", listOf(
                 Entry("settings:control", "Control my device", if (p.deviceControl && Control.running) "On" else "Off", Icons.Outlined.AccessibilityNew),
+                Entry("terminal", "Terminal", "Built-in Termux shell · bash, pkg, sessions", Icons.Outlined.Terminal),
+                Entry("packages", "Termux packages", "Install Python, Node.js, Git, clang and more with pkg/apt", Icons.Outlined.Storage),
                 Entry("android", "Termux, root and ADB",
-                    "Termux ${if (brain.termux.installed) "installed" else "missing"} · root ${if (brain.rootGranted == true) "granted" else "off"} · ADB ${if (brain.adb.connected) "connected" else "off"}", Icons.Outlined.Terminal),
+                    "Termux ${if (brain.embedded.installed) "built in" else "not installed"} · root ${if (brain.rootGranted == true) "granted" else "off"} · ADB ${if (brain.adb.connected) "connected" else "off"}", Icons.Outlined.Terminal),
             ), brain)
             Group("AI", listOf(
                 Entry("autojb", "Auto JB and presets", "Extra instructions for every chat", Icons.Outlined.Psychology),

@@ -144,6 +144,7 @@ fun Drawer(brain: Brain, close: () -> Unit) {
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f), maxLines = 1,
                         overflow = TextOverflow.Ellipsis)
                 }
+                IconButton({ brain.screens.add("terminal"); close() }) { Icon(Icons.Outlined.Terminal, "Terminal", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
                 IconButton({ brain.screens.add("settings"); close() }) { Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
             }
         }

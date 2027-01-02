@@ -35,9 +35,12 @@ class TermuxResultReceiver : BroadcastReceiver() {
     }
 }
 
-class Termux(private val context: Context) {
-    val installed: Boolean
+class Termux(private val context: Context, val embedded: com.androidcode.app.termux.EmbeddedTermux? = null) {
+    val externalInstalled: Boolean
         get() = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0); true }.getOrDefault(false)
+
+    val installed: Boolean
+        get() = externalInstalled
 
     val permitted: Boolean
         get() = context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
